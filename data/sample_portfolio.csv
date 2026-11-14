@@ -1,0 +1,4 @@
+ticker,name,quantity,average_cost,current_price
+DEMO_A,Example A,10,90,95
+DEMO_B,Example B,5,180,195
+DEMO_C,Example C,20,45,49

@@ -1,0 +1,8 @@
+/build/
+/risktree
+/risktree.exe
+/Project_*.tar.gz
+*.o
+*.d
+*.tmp
+.vscode/
