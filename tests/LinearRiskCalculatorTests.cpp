@@ -59,6 +59,22 @@ void runLinearRiskTests() {
     compare(*example.query(2,4), RiskResult{120,90,0.25,2,3,2,3});
     LinearRiskCalculator counterexample(std::vector<double>{50,100,80});
     near(counterexample.query(0,3)->maxDrawdown, 0.2);
+    const double nextPeak = std::nextafter(100.0, std::numeric_limits<double>::infinity());
+    const double nextTrough = std::nextafter(1.0, std::numeric_limits<double>::infinity());
+    check(1.0 - 1.0 / 100.0 == 1.0 - 1.0 / nextPeak);
+    const std::vector<double> rounded{100.0, nextPeak, 1.0};
+    compare(*LinearRiskCalculator(rounded).query(0,3), oracle(rounded,0,3));
+    check(LinearRiskCalculator(rounded).query(0,3)->drawdownPeakIndex == 0);
+    // Include nonzero query offsets, rounded trough ties, repeated peaks and MDD=1.
+    for (const std::vector<double>& data : {rounded,
+            std::vector<double>{500,100,nextPeak,1,nextTrough,1},
+            {100,nextPeak,nextTrough,1}, {100,100,nextPeak,1,1},
+            {1,100,nextPeak,std::numeric_limits<double>::denorm_min()}}) {
+        LinearRiskCalculator roundedCalc(data);
+        for (std::size_t begin = 0; begin < data.size(); ++begin)
+            for (std::size_t end = begin+1; end <= data.size(); ++end)
+                compare(*roundedCalc.query(begin,end),oracle(data,begin,end));
+    }
     rejects<std::invalid_argument>([&] { (void)example.query(3,2); });
     rejects<std::out_of_range>([&] { (void)example.query(4,5); });
     rejects<std::out_of_range>([&] { (void)example.at(4); });
@@ -87,6 +103,17 @@ void runLinearRiskTests() {
         const std::size_t index = rng()%values.size();
         values[index] = 1 + rng()%1000;
         calc.update(index,values[index]);
+        for (std::size_t begin = 0; begin < values.size(); ++begin)
+            for (std::size_t end = begin+1; end <= values.size(); ++end)
+                compare(*calc.query(begin,end),oracle(values,begin,end));
+    }
+    // Neighboring floating-point values exercise ties absent from integer prices.
+    const std::vector<double> fractional{1,nextTrough,100,nextPeak,
+        std::nextafter(nextPeak, std::numeric_limits<double>::infinity())};
+    for (unsigned step = 0; step < 100; ++step) {
+        const std::size_t index = rng()%values.size();
+        values[index] = fractional[rng()%fractional.size()];
+        calc.update(index, values[index]);
         for (std::size_t begin = 0; begin < values.size(); ++begin)
             for (std::size_t end = begin+1; end <= values.size(); ++end)
                 compare(*calc.query(begin,end),oracle(values,begin,end));

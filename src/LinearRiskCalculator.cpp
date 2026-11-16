@@ -45,12 +45,32 @@ std::optional<RiskResult> LinearRiskCalculator::query(std::size_t begin, std::si
             const double drawdown = 1.0 - value / result.maxPrice;
             if (drawdown > result.maxDrawdown) {
                 result.maxDrawdown = drawdown;
-                result.drawdownPeakIndex = result.maxIndex;
-                result.drawdownTroughIndex = i;
             }
         }
         if (value > result.maxPrice) { result.maxPrice = value; result.maxIndex = i; }
         if (value < result.minPrice) { result.minPrice = value; result.minIndex = i; }
+    }
+    if (result.maxDrawdown > 0.0) {
+        // Distinct peaks can produce the same rounded double drawdown. A
+        // running maximum finds the value, but cannot identify the earliest
+        // qualifying peak. Suffix minima test every peak in one reverse pass.
+        double suffixMin = values_[end - 1];
+        for (std::size_t i = end - 1; i > begin;) {
+            --i;
+            if (suffixMin < values_[i] &&
+                1.0 - suffixMin / values_[i] == result.maxDrawdown)
+                result.drawdownPeakIndex = i;
+            if (values_[i] < suffixMin) suffixMin = values_[i];
+        }
+        // The earliest matching trough need not be the suffix-minimum index.
+        const auto peak = result.drawdownPeakIndex;
+        for (std::size_t i = peak + 1; i < end; ++i) {
+            if (values_[i] < values_[peak] &&
+                1.0 - values_[i] / values_[peak] == result.maxDrawdown) {
+                result.drawdownTroughIndex = i;
+                break;
+            }
+        }
     }
     return result;
 }
