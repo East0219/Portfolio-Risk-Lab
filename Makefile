@@ -14,7 +14,7 @@ CORE_SOURCES := $(filter-out src/main.cpp src/AppController.cpp,$(wildcard src/*
 APP_SOURCES := $(wildcard src/*.cpp) $(wildcard src/ui/*.cpp)
 APP_OBJECTS := $(patsubst %.cpp,build/%.o,$(APP_SOURCES))
 CORE_OBJECTS := $(patsubst %.cpp,build/%.o,$(CORE_SOURCES))
-TEST_OBJECT := build/tests/tests.o
+TEST_OBJECTS := $(patsubst %.cpp,build/%.o,$(wildcard tests/*.cpp))
 STUDENT_ID ?= STUDENT_ID
 PACKAGE := Project_$(STUDENT_ID).tar.gz
 
@@ -28,7 +28,7 @@ build/%.o: %.cpp
 	mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
-$(TEST_TARGET): $(CORE_OBJECTS) $(TEST_OBJECT)
+$(TEST_TARGET): $(CORE_OBJECTS) $(TEST_OBJECTS)
 	$(CXX) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
 test: $(TEST_TARGET)
@@ -47,4 +47,4 @@ package:
 	tar -czf "$(PACKAGE)" Makefile README.md src include tests data third_party
 	@test $$(wc -c < "$(PACKAGE)") -le 10000000 || { echo "Package exceeds 10 MB"; exit 1; }
 
--include $(APP_OBJECTS:.o=.d) $(TEST_OBJECT:.o=.d)
+-include $(APP_OBJECTS:.o=.d) $(TEST_OBJECTS:.o=.d)
