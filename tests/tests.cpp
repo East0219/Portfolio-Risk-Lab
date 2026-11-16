@@ -7,6 +7,7 @@
 #include <string>
 
 void runPortfolioTests();
+void runCsvTests();
 
 namespace {
 int checks = 0;
@@ -104,8 +105,9 @@ int main() {
             (void)PriceSeries::synthetic("X", "2024-01-01", 1, 0);
         }, "synthetic invalid initial price");
         std::cout << "PriceSeries: " << checks << " checks passed.\n"
-                  << "Other project modules beyond PriceSeries and Portfolio are not covered yet.\n";
+                  << "Other project modules beyond PriceSeries, Portfolio and CsvStorage are not covered yet.\n";
         runPortfolioTests();
+        runCsvTests();
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "Test failure: " << error.what() << '\n';

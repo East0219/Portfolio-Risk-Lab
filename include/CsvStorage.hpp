@@ -1,11 +1,26 @@
-#pragma once
+﻿#pragma once
+#include "Portfolio.hpp"
+#include <filesystem>
+#include <iosfwd>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace risktree {
-
-// TODO: Implement this domain class independently of FTXUI.
+class CsvError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+// Strict documented schemas; loaders return new objects, preserving caller state.
 class CsvStorage {
 public:
-    CsvStorage() = default;
+    static Portfolio readPortfolio(std::istream&, const std::string& source = "<stream>");
+    static std::vector<PriceSeries> readPrices(std::istream&, const std::string& source = "<stream>");
+    static void writePortfolio(std::ostream&, const Portfolio&);
+    static void writePrices(std::ostream&, const std::vector<PriceSeries>&);
+    static Portfolio loadPortfolio(const std::filesystem::path&);
+    static std::vector<PriceSeries> loadPrices(const std::filesystem::path&);
+    static void savePortfolio(const std::filesystem::path&, const Portfolio&);
+    static void savePrices(const std::filesystem::path&, const std::vector<PriceSeries>&);
 };
-
 } // namespace risktree
