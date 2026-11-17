@@ -1,6 +1,7 @@
 CXX := g++
 CPPFLAGS := -Iinclude
 CXXFLAGS := -std=c++20 -O2 -Wall -Wextra -Wpedantic -MMD -MP
+CPPFLAGS += -DRISKTREE_BUILD_FLAGS='"$(CXXFLAGS)"'
 LDFLAGS :=
 LDLIBS :=
 
