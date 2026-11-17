@@ -44,11 +44,27 @@ void runHistoricalScreenTests() {
     check(history.analysis()->begin==0 && history.analysis()->end==4);
     bool back=false;auto component=history.component([&]{back=true;},[]{return Dimensions{80,20};});
     component->TakeFocus();check(history.typing());
+    const auto submitted=*history.analysis();
+    check(component->OnEvent(Event::Return));
+    check(history.analysis().has_value());
+    check(history.analysis()->startDate==submitted.startDate && history.analysis()->endDate==submitted.endDate);
+    check(history.analysis()->returnRate==submitted.returnRate && history.analysis()->risk.maxDrawdown==submitted.risk.maxDrawdown);
     // The first input is selected; appending a letter must immediately clear analysis.
     component->OnEvent(Event::End);component->OnEvent(Event::Character('x'));
     check(!history.analysis());
     component->OnEvent(Event::Backspace);check(history.analysis().has_value());
     component->OnEvent(Event::Tab);check(history.typing());
+    check(component->OnEvent(Event::Return));
+    check(history.analysis().has_value());
+    check(history.analysis()->begin==submitted.begin && history.analysis()->end==submitted.end);
+    // An invalid submission stays invalid, and one Backspace repairs the field:
+    // Enter must not have appended a hidden newline to either date input.
+    component->OnEvent(Event::End);component->OnEvent(Event::Character('x'));
+    check(!history.analysis());
+    check(component->OnEvent(Event::Return));
+    check(!history.analysis() && history.feedback().find("Error:")!=std::string::npos);
+    component->OnEvent(Event::Backspace);check(history.analysis().has_value());
+    check(component->OnEvent(Event::Return));check(history.analysis().has_value());
     component->OnEvent(Event::Tab);check(!history.typing());
     auto screen=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(screen,component->Render());
     const auto rendered=screen.ToString();
