@@ -43,6 +43,38 @@ bool AppController::loadData(const std::filesystem::path& holdings,const std::fi
     try { return replaceData(CsvStorage::loadPortfolio(holdings),CsvStorage::loadPrices(prices),false); }
     catch(const std::exception& error) { feedback_="Error: "+std::string(error.what());return false; }
 }
+bool AppController::addPosition(Position position) {
+    try { auto next=state_.portfolio;next.add(std::move(position));
+        if(!replaceData(std::move(next),state_.history,state_.exampleData)) return false;
+        feedback_="Position added";return true;
+    } catch(const std::exception& e) { feedback_="Error: "+std::string(e.what());return false; }
+}
+bool AppController::updatePosition(std::string_view ticker,Position replacement) {
+    try { auto next=state_.portfolio;next.update(ticker,std::move(replacement));
+        if(!replaceData(std::move(next),state_.history,state_.exampleData)) return false;
+        feedback_="Position changed";return true;
+    } catch(const std::exception& e) { feedback_="Error: "+std::string(e.what());return false; }
+}
+bool AppController::removePosition(std::string_view ticker) {
+    try { auto next=state_.portfolio;next.remove(ticker);
+        if(!replaceData(std::move(next),state_.history,state_.exampleData)) return false;
+        feedback_="Position deleted";return true;
+    } catch(const std::exception& e) { feedback_="Error: "+std::string(e.what());return false; }
+}
+bool AppController::saveData(const std::filesystem::path& holdings,const std::filesystem::path& prices) {
+    try {
+        if(holdings.empty() || prices.empty()) throw std::invalid_argument("CSV paths must not be empty");
+        // Resolve existing ancestors even when the destination files do not
+        // exist yet (e.g. real/new.csv and symlink-to-real/new.csv).
+        const auto holdingsDestination=std::filesystem::weakly_canonical(std::filesystem::absolute(holdings));
+        const auto pricesDestination=std::filesystem::weakly_canonical(std::filesystem::absolute(prices));
+        if(holdingsDestination==pricesDestination ||
+           (std::filesystem::exists(holdings) && std::filesystem::exists(prices) && std::filesystem::equivalent(holdings,prices)))
+            throw std::invalid_argument("Holdings and prices must use different files");
+        CsvStorage::savePortfolio(holdings,state_.portfolio);CsvStorage::savePrices(prices,state_.history);
+        feedback_="Saved both CSV files";return true;
+    } catch(const std::exception& e) { feedback_="Error saving CSV (files may be partially written): "+std::string(e.what());return false; }
+}
 bool AppController::resetDemo() {
     Portfolio p{{{"DEMO_A",10,90},{"DEMO_B",5,180},{"DEMO_C",20,45}}};
     return replaceData(std::move(p),{
@@ -60,7 +92,8 @@ AppView AppController::view() const {
             "CSV fields accept paths. Load validates both files before replacing state.",
             "Demo restores synthetic data. Resize redraws automatically; small terminals show a notice.",
             "What-if assumptions only, not forecasts. Fixed holdings; no fees/taxes/dividends.",
-            "Screen-specific editing and charts will be added in issues #12-17."});return v;
+            "Portfolio: e opens editor; select holding, edit fields, action, then confirm.",
+            "More detailed screen controls/charts remain in other UI issues."});return v;
     }
     if(screen_==AppScreen::Benchmark) {
         v.lines.push_back("Run: risktree --benchmark [output.csv]");
@@ -74,12 +107,14 @@ AppView AppController::view() const {
         v.lines.push_back("MDD: "+number(h.risk.maxDrawdown*100)+"% | "+h.drawdownPeakDate+" -> "+h.drawdownTroughDate);
         if(screen_==AppScreen::Historical) v.lines.push_back(h.drawdownDescription);
     }
-    if(screen_==AppScreen::Portfolio)
+    if(screen_==AppScreen::Portfolio) {
+        v.lines.push_back("Press e to edit holdings and save/load CSV files");
         for(const auto& p:state_.portfolio.positions()) v.lines.push_back(p.ticker+" | quantity "+number(p.quantity)+" | average cost "+number(p.averageCost));
+    }
     if(screen_==AppScreen::WhatIf || screen_==AppScreen::Comparison)
         for(const auto& row:state_.comparison->rows) v.lines.push_back(row.name+" | final "+number(row.summary.after.totalValue)+
             " | change "+number(row.summary.returnRate*100)+"% | MDD "+number(row.summary.risk.maxDrawdown*100)+"%");
-    v.lines.push_back("Navigation/state integration ready. Detailed controls/charts: issues #12-17.");return v;
+    v.lines.push_back("More detailed screen controls/charts remain in other UI issues.");return v;
 }
 int AppController::run(int argc,char* argv[]) {
     try {
