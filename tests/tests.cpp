@@ -11,6 +11,7 @@ void runCsvTests();
 void runLinearRiskTests();
 void runSegmentTreeTests();
 void runRiskAnalyzerTests();
+void runScenarioTests();
 
 namespace {
 int checks = 0;
@@ -108,12 +109,13 @@ int main() {
             (void)PriceSeries::synthetic("X", "2024-01-01", 1, 0);
         }, "synthetic invalid initial price");
         std::cout << "PriceSeries: " << checks << " checks passed.\n"
-                  << "Other project modules beyond PriceSeries, Portfolio, CsvStorage, LinearRiskCalculator, SegmentTree and RiskAnalyzer are not covered yet.\n";
+                  << "Other project modules beyond PriceSeries, Portfolio, CsvStorage, LinearRiskCalculator, SegmentTree, RiskAnalyzer and ScenarioEngine are not covered yet.\n";
         runPortfolioTests();
         runCsvTests();
         runLinearRiskTests();
         runSegmentTreeTests();
         runRiskAnalyzerTests();
+        runScenarioTests();
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "Test failure: " << error.what() << '\n';
