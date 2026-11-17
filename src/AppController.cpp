@@ -30,6 +30,13 @@ bool AppController::replaceData(Portfolio portfolio,std::vector<PriceSeries> his
         if(!next.portfolio.empty() && analyzer.empty()) throw std::invalid_argument("No common historical dates for holdings");
         next.historical=analyzer.analyze(0,analyzer.size());
         if(next.historical) {
+            next.valueCurve=analyzer.values().points();
+            std::vector<PriceQuote> quotes;
+            for(const auto& position:next.portfolio.positions())
+                for(const auto& series:next.history)
+                    if(series.ticker()==position.ticker)
+                        quotes.push_back({position.ticker,series.at(*series.findDate(next.historical->endDate)).close});
+            next.currentValuation=next.portfolio.evaluate(quotes);
             ScenarioEngine engine(next.portfolio,next.history);
             next.scenarios.push_back({"Optimistic",engine.generate(ScenarioPreset::Optimistic)});
             next.scenarios.push_back({"Neutral",engine.generate(ScenarioPreset::Neutral)});

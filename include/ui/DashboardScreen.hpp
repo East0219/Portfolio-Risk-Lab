@@ -1,11 +1,16 @@
 #pragma once
+#include "AppController.hpp"
+#include "ftxui.hpp"
 
 namespace risktree::ui {
 
-// TODO: Implement the FTXUI screen; keep financial calculations in core classes.
+// Reads live application snapshots; does not duplicate financial calculations.
 class DashboardScreen {
 public:
-    DashboardScreen() = default;
+    explicit DashboardScreen(const AppController& app):app_(app) {}
+    [[nodiscard]] ftxui::Element render(int width) const;
+private:
+    const AppController& app_;
 };
 
 } // namespace risktree::ui

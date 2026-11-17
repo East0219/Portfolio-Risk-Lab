@@ -1,4 +1,5 @@
 #include "ui/AppTerminal.hpp"
+#include "ui/DashboardScreen.hpp"
 #include "ui/PortfolioScreen.hpp"
 #include "ui/HistoricalAnalysisScreen.hpp"
 #include <memory>
@@ -29,7 +30,9 @@ ftxui::Element renderAppView(const AppController& controller,int width,int heigh
     lines.push_back(text(view.title)|bold|color(Color::Cyan));
     for(const auto& line:view.lines) lines.push_back(paragraph(line));
     lines.push_back(separator());lines.push_back(paragraph(view.feedback)|color(Color::Yellow));
-    auto document=vbox(std::move(lines));
+    auto document=controller.screen()==AppScreen::Dashboard
+        ? vbox({DashboardScreen(controller).render(width-32),separator(),paragraph(view.feedback)|color(Color::Yellow)})
+        : vbox(std::move(lines));
     if(viewport) {
         document=std::make_shared<MeasureDocument>(document,viewport->contentBox)
             |focusPosition(0,viewport->position);
