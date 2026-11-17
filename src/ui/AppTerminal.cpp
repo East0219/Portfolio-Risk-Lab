@@ -44,7 +44,7 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
     auto holdingInput=Input(&fields->holdings,"Holdings CSV");
     auto priceInput=Input(&fields->prices,"Prices CSV");
     MenuOption option;option.on_change=[&,fields]{controller.selectScreen(fields->selected);fields->viewport.position=0;};
-    auto menu=Menu(std::vector<std::string>{"Dashboard","Portfolio","Historical Analysis","What-if Simulator","Scenario Comparison","Data Structure Benchmark","Help / Exit"},&fields->selected,option);
+    auto menu=Menu(std::vector<std::string>{"Dashboard","Portfolio","Historical Analysis","What-if Simulator","Scenario Comparison","Help / Exit"},&fields->selected,option);
     auto load=Button("Load CSV",[&,fields]{controller.loadData(fields->holdings,fields->prices);fields->viewport.position=0;});
     auto demo=Button("Restore example",[&,fields]{controller.resetDemo();fields->viewport.position=0;});
     auto exit=Button("Exit",onExit);
@@ -65,7 +65,7 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
                 renderAppView(controller,terminalSize.dimx,terminalSize.dimy,&fields->viewport)})|flex,
             separator(),hbox({text("Holdings: "),holdingInput->Render()}),
             hbox({text("Prices:   "),priceInput->Render()}),buttons->Render(),
-            text("PgUp/PgDn Home/End scroll | 1-7 screens | e edit | Tab focus | q exit")})|border;
+            text("PgUp/PgDn Home/End scroll | 1-6 screens | e edit | Tab focus | q exit")})|border;
     });
     return CatchEvent(renderer,[&,fields,holdingInput,priceInput,menu,load,demo,exit,onExit,editor,editorComponent,historical,historicalComponent](Event event) mutable {
         if(fields->editorOpen==2) {
@@ -112,9 +112,9 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
         }
         if(event==Event::Character('q') || event==Event::CtrlC) {onExit();return true;}
         if(event==Event::Character('h') || event==Event::Character('?')) {
-            fields->selected=6;fields->viewport.position=0;controller.selectScreen(6);menu->TakeFocus();return true;
+            fields->selected=5;fields->viewport.position=0;controller.selectScreen(5);menu->TakeFocus();return true;
         }
-        for(int i=0;i<7;++i) if(event==Event::Character(static_cast<char>('1'+i))) {
+        for(int i=0;i<6;++i) if(event==Event::Character(static_cast<char>('1'+i))) {
             fields->selected=i;fields->viewport.position=0;controller.selectScreen(i);menu->TakeFocus();return true;
         }
         return false;

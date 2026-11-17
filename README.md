@@ -1,4 +1,34 @@
 # RiskTree - What-if Portfolio Risk Analyzer
+
+## 사용자 프로그램과 보고서용 실험 도구
+
+사용자 프로그램의 메뉴는 Dashboard, Portfolio, Historical Analysis,
+What-if Simulator, Scenario Comparison, Help / Exit의 6개입니다.
+숫자 1~6으로 이동하며 도움말 단축키 h/?는 6번 화면입니다.
+`risktree --help`, `risktree --demo`는 유지하며 `risktree --benchmark`는 지원하지 않습니다.
+일반 `make`는 벤치마크 구현을 컴파일/링크하지 않습니다.
+
+벤치마크는 보고서용 별도 실험 도구입니다.
+
+```sh
+make benchmark
+# 별도 실행파일을 빌드만 하기:
+make build/risktree_benchmark
+# 기본 결과: results/benchmark.csv
+./build/risktree_benchmark results/report-experiment.csv
+./build/risktree_benchmark --help
+```
+
+Windows에서는 실행파일명에 .exe가 붙습니다. 현재 빌드된 파일은 PowerShell에서
+`.\build\risktree.exe`, `.\build\risktree_benchmark.exe results/report-experiment.csv`로 실행합니다.
+GNU make의 Windows 빌드 전용 명령은 `make build/risktree_benchmark.exe`입니다.
+도구는 AppController나 FTXUI 없이 BenchmarkRunner와 자료구조만 사용합니다.
+고정 seed, 반복 측정, 중앙값, 정확성 대조, CSV 형식과 기존 결과 파일은 유지합니다.
+CSV는 실행할 때 생성되며 기본 경로로 재실행하면 해당 파일을 덮어씁니다.
+results/는 Git 추적에서 제외되며 일반 프로그램 실행에는 필요하지 않습니다.
+`make test`는 실험 코드의 정확성 테스트도 포함하므로 BenchmarkRunner를 링크합니다.
+도구의 소스는 tools/benchmark_main.cpp이며 소스 패키지에도 포함됩니다.
+
 내용 패널이 넘칠 때 입력창 밖에서 PageUp/PageDown으로 페이지 단위 이동,
 Home/End로 처음/마지막 내용을 볼 수 있습니다. 화살표는 계속 메뉴 이동에 사용합니다.
 입력창의 Home/End는 커서 이동을 유지합니다. 화면 전환/CSV 불러오기/예제 복원은 스크롤을 초기화합니다.
