@@ -1,7 +1,25 @@
-﻿#include "ui/AppTerminal.hpp"
+#include "ui/AppTerminal.hpp"
 #include <memory>
+#include <algorithm>
 namespace risktree::ui {
-ftxui::Element renderAppView(const AppController& controller,int width,int height) {
+namespace {
+// Unlike reflect(), retain the virtual document bounds rather than clipping
+// them to the visible stencil during Render. Paging needs both dimensions.
+class MeasureDocument final : public ftxui::Node {
+public:
+    MeasureDocument(ftxui::Element child,ftxui::Box& bounds)
+        : Node(ftxui::Elements{std::move(child)}),bounds_(bounds) {}
+    void ComputeRequirement() override {
+        Node::ComputeRequirement();requirement_=children_[0]->requirement();
+    }
+    void SetBox(ftxui::Box box) override {
+        bounds_=box;Node::SetBox(box);children_[0]->SetBox(box);
+    }
+private:
+    ftxui::Box& bounds_;
+};
+}
+ftxui::Element renderAppView(const AppController& controller,int width,int height,ContentViewport* viewport) {
     using namespace ftxui;
     if(width<64 || height<20) return vbox({text("RiskTree - terminal too small"),
         text("Resize to at least 64x20. q exits; h opens help.")})|border;
@@ -9,34 +27,40 @@ ftxui::Element renderAppView(const AppController& controller,int width,int heigh
     lines.push_back(text(view.title)|bold|color(Color::Cyan));
     for(const auto& line:view.lines) lines.push_back(paragraph(line));
     lines.push_back(separator());lines.push_back(paragraph(view.feedback)|color(Color::Yellow));
-    return vbox(std::move(lines))|vscroll_indicator|frame|flex;
+    auto document=vbox(std::move(lines));
+    if(viewport) {
+        document=std::make_shared<MeasureDocument>(document,viewport->contentBox)
+            |focusPosition(0,viewport->position);
+        return document|vscroll_indicator|yframe|flex|reflect(viewport->paneBox);
+    }
+    return document|vscroll_indicator|yframe|flex;
 }
-ftxui::Component makeAppComponent(AppController& controller,std::function<void()> onExit) {
+ftxui::Component makeAppComponent(AppController& controller,std::function<void()> onExit,std::function<ftxui::Dimensions()> dimensions) {
     using namespace ftxui;
-    struct Fields { int selected=0;std::string holdings="data/sample_portfolio.csv",prices="data/sample_prices.csv"; };
+    struct Fields { int selected=0;ContentViewport viewport;std::string holdings="data/sample_portfolio.csv",prices="data/sample_prices.csv"; };
     auto fields=std::make_shared<Fields>();fields->selected=static_cast<int>(controller.screen());
     auto holdingInput=Input(&fields->holdings,"Holdings CSV");
     auto priceInput=Input(&fields->prices,"Prices CSV");
-    MenuOption option;option.on_change=[&,fields]{controller.selectScreen(fields->selected);};
+    MenuOption option;option.on_change=[&,fields]{controller.selectScreen(fields->selected);fields->viewport.position=0;};
     auto menu=Menu(std::vector<std::string>{"Dashboard","Portfolio","Historical Analysis","What-if Simulator","Scenario Comparison","Data Structure Benchmark","Help / Exit"},&fields->selected,option);
-    auto load=Button("Load CSV",[&,fields]{controller.loadData(fields->holdings,fields->prices);});
-    auto demo=Button("Restore example",[&]{controller.resetDemo();});
+    auto load=Button("Load CSV",[&,fields]{controller.loadData(fields->holdings,fields->prices);fields->viewport.position=0;});
+    auto demo=Button("Restore example",[&,fields]{controller.resetDemo();fields->viewport.position=0;});
     auto exit=Button("Exit",onExit);
     auto buttons=Container::Horizontal({load,demo,exit});
     auto layout=Container::Vertical({menu,holdingInput,priceInput,buttons});
-    auto renderer=Renderer(layout,[&,fields,menu,holdingInput,priceInput,buttons]{
-        const auto dimensions=Terminal::Size();
-        if(dimensions.dimx<64 || dimensions.dimy<20) return renderAppView(controller,dimensions.dimx,dimensions.dimy);
+    auto renderer=Renderer(layout,[&,fields,menu,holdingInput,priceInput,buttons,dimensions]{
+        const auto terminalSize=dimensions();
+        if(terminalSize.dimx<64 || terminalSize.dimy<20) return renderAppView(controller,terminalSize.dimx,terminalSize.dimy);
         return vbox({text("RiskTree | What-if Portfolio Risk Analyzer")|bold|color(Color::Cyan),
             separator(),hbox({menu->Render()|size(WIDTH,EQUAL,27),separator(),
-                renderAppView(controller,dimensions.dimx,dimensions.dimy)})|flex,
+                renderAppView(controller,terminalSize.dimx,terminalSize.dimy,&fields->viewport)})|flex,
             separator(),hbox({text("Holdings: "),holdingInput->Render()}),
             hbox({text("Prices:   "),priceInput->Render()}),buttons->Render(),
-            text("1-7 screens | Tab focus | arrows menu | h help | Esc home | q exit")})|border;
+            text("PgUp/PgDn Home/End: scroll | 1-7 screens | Tab focus | h help | q exit")})|border;
     });
     return CatchEvent(renderer,[&,fields,holdingInput,priceInput,menu,load,demo,exit,onExit](Event event){
         const bool typing=holdingInput->Focused() || priceInput->Focused();
-        if(event==Event::Escape) { fields->selected=0;controller.selectScreen(0);menu->TakeFocus();return true; }
+        if(event==Event::Escape) { fields->selected=0;fields->viewport.position=0;controller.selectScreen(0);menu->TakeFocus();return true; }
         // FTXUI Menu uses Tab for menu entries by default. Reserve Tab here for
         // application-wide focus traversal so CSV inputs are always reachable.
         if(event==Event::Tab || event==Event::TabReverse) {
@@ -48,12 +72,23 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
             controls[next]->TakeFocus();return true;
         }
         if(typing) return false;
+        if(event==Event::PageUp || event==Event::PageDown || event==Event::Home || event==Event::End) {
+            auto& viewport=fields->viewport;
+            const int last=std::max(0,viewport.contentBox.y_max-viewport.contentBox.y_min);
+            const int page=std::max(1,viewport.paneBox.y_max-viewport.paneBox.y_min);
+            viewport.position=std::clamp(viewport.position,0,last);
+            if(event==Event::Home) viewport.position=0;
+            else if(event==Event::End) viewport.position=last;
+            else if(event==Event::PageDown) viewport.position+=std::min(page,last-viewport.position);
+            else viewport.position-=std::min(page,viewport.position);
+            return true;
+        }
         if(event==Event::Character('q') || event==Event::CtrlC) {onExit();return true;}
         if(event==Event::Character('h') || event==Event::Character('?')) {
-            fields->selected=6;controller.selectScreen(6);menu->TakeFocus();return true;
+            fields->selected=6;fields->viewport.position=0;controller.selectScreen(6);menu->TakeFocus();return true;
         }
         for(int i=0;i<7;++i) if(event==Event::Character(static_cast<char>('1'+i))) {
-            fields->selected=i;controller.selectScreen(i);menu->TakeFocus();return true;
+            fields->selected=i;fields->viewport.position=0;controller.selectScreen(i);menu->TakeFocus();return true;
         }
         return false;
     });
