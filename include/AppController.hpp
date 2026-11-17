@@ -9,6 +9,8 @@ struct AppState {
     Portfolio portfolio;
     std::vector<PriceSeries> history;
     std::optional<HistoricalAnalysis> historical;
+    std::optional<PortfolioValuation> currentValuation;
+    std::vector<PricePoint> valueCurve;
     std::vector<NamedScenario> scenarios;
     std::optional<ScenarioComparison> comparison;
     bool exampleData=true;
