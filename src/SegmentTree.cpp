@@ -54,6 +54,7 @@ SegmentTree::SegmentTree(const std::vector<double>& values) : size_(values.size(
 SegmentTree::SegmentTree(const PriceSeries& series) : SegmentTree(prices(series)) {}
 std::size_t SegmentTree::size() const noexcept { return size_; }
 bool SegmentTree::empty() const noexcept { return size_ == 0; }
+std::size_t SegmentTree::storageBytes() const noexcept { return nodes_.capacity()*sizeof(Node); }
 double SegmentTree::at(std::size_t index) const {
     if (index >= size_) throw std::out_of_range("Risk index exceeds data size");
     return nodes_[base_ + index].maxPrice;

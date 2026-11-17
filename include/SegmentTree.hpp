@@ -15,6 +15,8 @@ public:
     [[nodiscard]] std::size_t size() const noexcept;
     [[nodiscard]] bool empty() const noexcept;
     [[nodiscard]] double at(std::size_t index) const;
+    // Backing storage only; excludes query scratch and allocator overhead.
+    [[nodiscard]] std::size_t storageBytes() const noexcept;
     void update(std::size_t index, double value);
     // Same range, error and rounded-tie semantics as LinearRiskCalculator.
     [[nodiscard]] std::optional<RiskResult> query(std::size_t begin, std::size_t end) const;

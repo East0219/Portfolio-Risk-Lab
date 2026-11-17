@@ -25,6 +25,7 @@ LinearRiskCalculator::LinearRiskCalculator(const PriceSeries& series) {
 std::size_t LinearRiskCalculator::size() const noexcept { return values_.size(); }
 bool LinearRiskCalculator::empty() const noexcept { return values_.empty(); }
 double LinearRiskCalculator::at(std::size_t index) const { return values_.at(index); }
+std::size_t LinearRiskCalculator::storageBytes() const noexcept { return values_.capacity()*sizeof(double); }
 
 void LinearRiskCalculator::update(std::size_t index, double value) {
     auto& current = values_.at(index);
