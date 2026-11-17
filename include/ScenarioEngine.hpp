@@ -20,10 +20,12 @@ public:
     [[nodiscard]] const std::vector<PriceSeries>& prices() const noexcept;
     [[nodiscard]] const PriceSeries& values() const noexcept;
     [[nodiscard]] ScenarioSummary summary() const;
-    // Price lookup O(M), value recalculation O(M), tree update O(log D).
+    // Price lookup/value recalculation O(M), tree update O(log D). Day 30
+    // additionally validates terminal metrics O(M^2) before any mutation.
     // No baseline or other date changes; failed validation preserves state.
     void editPoint(std::string_view ticker, std::size_t day, double price);
-    // Multiply dates [day,30] by 1+rate. Transactional copy/rebuild O(MD).
+    // Multiply dates [day,30] by 1+rate. Transactional copy/rebuild and terminal
+    // validation O(MD + M^2); failure preserves prices, values and tree.
     void applyShock(std::string_view ticker, std::size_t day, double rate);
 private:
     friend class ScenarioEngine;

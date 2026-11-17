@@ -87,5 +87,28 @@ void runScenarioTests() {
     ScenarioEngine historical(Portfolio{{{"A",2,80},{"B",1,150}}},history);
     near(historical.generate(ScenarioPreset::Neutral).summary().before.totalValue,400);
     check(historical.generate(ScenarioPreset::Neutral).values().at(0).date=="2024-01-01");
+    ScenarioEngine smallCost(Portfolio{{{"A",1,1e-308}}},
+        std::vector<PriceQuote>{{"A",1}},"2024-01-01");
+    auto fragile=smallCost.generate(ScenarioPreset::Neutral);
+    const auto untouched=fragile;
+    rejects<std::overflow_error>([&] { fragile.editPoint("A",30,2); });
+    rejects<std::overflow_error>([&] { fragile.applyShock("A",30,1); });
+    rejects<std::overflow_error>([&] { fragile.applyShock("A",10,1); });
+    for (std::size_t day=0;day<=30;++day) {
+        check(fragile.prices()[0].at(day).close==untouched.prices()[0].at(day).close);
+        check(fragile.values().at(day).close==untouched.values().at(day).close);
+    }
+    const auto preserved=fragile.summary(), originalSummary=untouched.summary();
+    check(preserved.after.returnRate==originalSummary.after.returnRate);
+    check(preserved.after.totalValue==originalSummary.after.totalValue);
+    check(preserved.risk.maxDrawdown==originalSummary.risk.maxDrawdown);
+    // A nonterminal price of 2 is valid: only terminal return metrics matter.
+    fragile.editPoint("A",15,2);
+    near(fragile.summary().risk.maxDrawdown,0.5);
+    fragile.editPoint("A",30,1.5);
+    near(fragile.summary().after.totalValue,1.5);
+    auto validShock=smallCost.generate(ScenarioPreset::Neutral);
+    validShock.applyShock("A",30,0.5);
+    near(validShock.summary().after.totalValue,1.5);
     std::cout << "ScenarioEngine: " << checks << " checks passed.\n";
 }

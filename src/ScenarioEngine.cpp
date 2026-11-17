@@ -27,13 +27,19 @@ std::size_t ScenarioResult::tickerIndex(std::string_view ticker) const {
     for (std::size_t i=0;i<prices_.size();++i) if (prices_[i].ticker()==ticker) return i;
     throw std::invalid_argument("Unknown scenario ticker");
 }
-ScenarioSummary ScenarioResult::summary() const {
+namespace {
+// Shared terminal calculations for publication and mutation preflight. Risk is
+// attached only by summary(), after these metrics have been validated.
+ScenarioSummary terminalMetrics(const Portfolio& portfolio,
+    const std::vector<PriceSeries>& prices, const PriceQuote* endpointOverride = nullptr) {
     std::vector<PriceQuote> first,last;
-    for (const auto& series : prices_) {
+    for (const auto& series : prices) {
         first.push_back({series.ticker(),series.at(0).close});
-        last.push_back({series.ticker(),series.at(30).close});
+        last.push_back({series.ticker(),
+            endpointOverride && endpointOverride->ticker == series.ticker()
+                ? endpointOverride->price : series.at(30).close});
     }
-    auto before=portfolio_.evaluate(first), after=portfolio_.evaluate(last);
+    auto before=portfolio.evaluate(first), after=portfolio.evaluate(last);
     const double change=after.totalValue-before.totalValue;
     const double rate=change/before.totalValue;
     if (!std::isfinite(rate)) throw std::overflow_error("Scenario return overflow");
@@ -42,7 +48,13 @@ ScenarioSummary ScenarioResult::summary() const {
         const double value=after.positions[i].marketValue-before.positions[i].marketValue;
         contributions.push_back({before.positions[i].position.ticker,value,value/before.totalValue});
     }
-    return {std::move(before),std::move(after),change,rate,std::move(contributions),*tree_.query(0,31)};
+    return {std::move(before),std::move(after),change,rate,std::move(contributions),{}};
+}
+}
+ScenarioSummary ScenarioResult::summary() const {
+    auto result=terminalMetrics(portfolio_,prices_);
+    result.risk=*tree_.query(0,31);
+    return result;
 }
 void ScenarioResult::editPoint(std::string_view ticker,std::size_t day,double price) {
     dayCheck(day); priceCheck(price);
@@ -51,6 +63,10 @@ void ScenarioResult::editPoint(std::string_view ticker,std::size_t day,double pr
     for (std::size_t i=0;i<prices_.size();++i) {
         const double item=portfolio_.at(i).quantity*(i==index ? price : prices_[i].at(day).close);
         priceCheck(item); total+=item; priceCheck(total);
+    }
+    if (day==30) {
+        const PriceQuote endpoint{prices_[index].ticker(),price};
+        (void)terminalMetrics(portfolio_,prices_,&endpoint);
     }
     tree_.update(day,total);
     values_.updateClose(day,total);
@@ -63,6 +79,7 @@ void ScenarioResult::applyShock(std::string_view ticker,std::size_t day,double r
     for (std::size_t d=day;d<=30;++d)
         changed[index].updateClose(d,changed[index].at(d).close*(1+rate));
     ScenarioResult replacement(portfolio_,std::move(changed));
+    (void)replacement.summary();
     *this=std::move(replacement);
 }
 ScenarioEngine::ScenarioEngine(Portfolio portfolio,const std::vector<PriceQuote>& quotes,std::string date)
