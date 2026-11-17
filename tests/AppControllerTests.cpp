@@ -12,8 +12,8 @@ void runAppControllerTests() {
     check(app.state().exampleData && app.state().historical.has_value());
     check(app.state().scenarios.size()==3 && app.state().comparison->rows.size()==3);
     const double value=app.state().historical->endValue;
-    for(int i=0;i<7;++i) {check(app.selectScreen(i));check(!app.view().title.empty() && !app.view().lines.empty());}
-    check(!app.selectScreen(7) && app.screen()==AppScreen::Help);
+    for(int i=0;i<6;++i) {check(app.selectScreen(i));check(!app.view().title.empty() && !app.view().lines.empty());}
+    check(!app.selectScreen(6) && app.screen()==AppScreen::Help);
     check(!app.selectScreen(-1));
     check(!app.loadData("does-not-exist.csv","also-missing.csv"));
     check(app.view().feedback.find("Error:")!=std::string::npos);
@@ -25,16 +25,17 @@ void runAppControllerTests() {
     check(app.loadData(dataRoot/"sample_portfolio.csv",dataRoot/"sample_prices.csv"));
     check(!app.state().exampleData && app.state().historical->endValue==2905);
     check(app.replaceData(Portfolio{},{}));check(!app.state().historical && app.state().scenarios.empty());
-    for(int i=0;i<7;++i) {app.selectScreen(i);check(!app.view().lines.empty());}
+    for(int i=0;i<6;++i) {app.selectScreen(i);check(!app.view().lines.empty());}
     check(app.resetDemo() && app.state().historical->endValue==value);
     app.selectScreen(0);bool exited=false;
     auto component=ui::makeAppComponent(app,[&]{exited=true;});component->TakeFocus();
-    for(char key='1';key<='7';++key) {
+    for(char key='1';key<='6';++key) {
         check(component->OnEvent(Event::Character(key)));
         check(static_cast<int>(app.screen())==key-'1');
     }
     check(component->OnEvent(Event::Escape) && app.screen()==AppScreen::Dashboard);
     check(component->OnEvent(Event::ArrowDown) && app.screen()==AppScreen::Portfolio);
+    check(!component->OnEvent(Event::Character('7')));
     check(component->OnEvent(Event::Character('h')) && app.screen()==AppScreen::Help);
     check(component->OnEvent(Event::Character('?')));
     // A Tab moves focus to the path input; shortcuts must become literal input.
@@ -44,7 +45,7 @@ void runAppControllerTests() {
     component->OnEvent(Event::Escape);
     check(component->OnEvent(Event::Character('q')) && exited);
     exited=false;check(component->OnEvent(Event::CtrlC) && exited);
-    for(int i=0;i<7;++i) {
+    for(int i=0;i<6;++i) {
         app.selectScreen(i);
         auto canvas=Screen::Create(Dimension::Fixed(100),Dimension::Fixed(30));
         Render(canvas,ui::renderAppView(app,100,30));
@@ -99,5 +100,7 @@ void runAppControllerTests() {
     char* args[]={name,help};check(app.run(2,args)==0);
     args[1]=demo;check(app.run(2,args)==0);
     args[1]=unknown;check(app.run(2,args)==1);
+    char benchmark[]="--benchmark";args[1]=benchmark;check(app.run(2,args)==1);
+    char output[]="unused.csv";char* legacy[]={name,benchmark,output};check(app.run(3,legacy)==1);
     std::cout<<"AppController: "<<checks<<" checks passed (including FTXUI events/rendering).\n";
 }

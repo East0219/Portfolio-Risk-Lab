@@ -1,4 +1,4 @@
-﻿#include "AppController.hpp"
+#include "AppController.hpp"
 #include "CsvStorage.hpp"
 #include "ui/AppTerminal.hpp"
 #include <iomanip>
@@ -20,7 +20,7 @@ AppController::AppController() { if(!resetDemo()) throw std::runtime_error(feedb
 const AppState& AppController::state() const noexcept { return state_; }
 AppScreen AppController::screen() const noexcept { return screen_; }
 bool AppController::selectScreen(int index) {
-    if(index<0 || index>6) { feedback_="Invalid screen index";return false; }
+    if(index<0 || index>5) { feedback_="Invalid screen index";return false; }
     screen_=static_cast<AppScreen>(index);return true;
 }
 bool AppController::replaceData(Portfolio portfolio,std::vector<PriceSeries> history,bool example) {
@@ -83,21 +83,18 @@ bool AppController::resetDemo() {
         PriceSeries::synthetic("DEMO_C","2026-01-01",60,50,44)},true);
 }
 AppView AppController::view() const {
-    static const char* titles[]={"Dashboard","Portfolio","Historical Analysis","What-if Simulator","Scenario Comparison","Data Structure Benchmark","Help / Exit"};
+    static const char* titles[]={"Dashboard","Portfolio","Historical Analysis","What-if Simulator","Scenario Comparison","Help / Exit"};
     AppView v{titles[static_cast<int>(screen_)],{},feedback_};
     v.lines.push_back(state_.exampleData ? "SYNTHETIC EXAMPLE DATA - not real market prices" : "User CSV data - supplied offline");
     if(screen_==AppScreen::Help) {
-        v.lines.insert(v.lines.end(),{"1-7: switch screens when not typing | arrows: menu | Tab: focus", "h / ?: help | Esc: Dashboard | q / Ctrl-C: exit",
+        v.lines.insert(v.lines.end(),{"1-6: switch screens when not typing | arrows: menu | Tab: focus", "h / ?: help | Esc: Dashboard | q / Ctrl-C: exit",
             "PageUp/PageDown: scroll content | Home/End: first/last content (outside CSV inputs)",
             "CSV fields accept paths. Load validates both files before replacing state.",
             "Demo restores synthetic data. Resize redraws automatically; small terminals show a notice.",
             "What-if assumptions only, not forecasts. Fixed holdings; no fees/taxes/dividends.",
             "Portfolio: e opens editor; select holding, edit fields, action, then confirm.",
+            "Historical Analysis: e opens date inputs and the MDD chart.",
             "More detailed screen controls/charts remain in other UI issues."});return v;
-    }
-    if(screen_==AppScreen::Benchmark) {
-        v.lines.push_back("Run: risktree --benchmark [output.csv]");
-        v.lines.push_back("Headless benchmark is available. Interactive benchmark controls belong to issue #17.");return v;
     }
     if(!state_.historical) { v.lines.push_back("No holdings / no analysis available");return v; }
     const auto& h=*state_.historical;
@@ -105,7 +102,10 @@ AppView AppController::view() const {
         v.lines.push_back(h.startDate+" -> "+h.endDate);
         v.lines.push_back("Portfolio value: "+number(h.endValue)+" | Period return: "+number(h.returnRate*100)+"%");
         v.lines.push_back("MDD: "+number(h.risk.maxDrawdown*100)+"% | "+h.drawdownPeakDate+" -> "+h.drawdownTroughDate);
-        if(screen_==AppScreen::Historical) v.lines.push_back(h.drawdownDescription);
+        if(screen_==AppScreen::Historical) {
+            v.lines.push_back("Press e to select dates and view the MDD chart");
+            v.lines.push_back(h.drawdownDescription);
+        }
     }
     if(screen_==AppScreen::Portfolio) {
         v.lines.push_back("Press e to edit holdings and save/load CSV files");
@@ -119,26 +119,13 @@ AppView AppController::view() const {
 int AppController::run(int argc,char* argv[]) {
     try {
         if(argc==2 && std::string_view(argv[1])=="--help") {
-            std::cout<<"RiskTree | Usage: risktree [--help|--demo|--benchmark [output.csv]]\n"
+            std::cout<<"RiskTree | Usage: risktree [--help|--demo]\n"
                 <<"No arguments: FTXUI terminal. Demo: synthetic offline analysis, no terminal needed.\n";return 0;
         }
         if(argc==2 && std::string_view(argv[1])=="--demo") {
             if(!resetDemo()) throw std::runtime_error(feedback_);
             selectScreen(0);for(const auto& line:view().lines) std::cout<<line<<'\n';
             selectScreen(4);for(const auto& line:view().lines) std::cout<<line<<'\n';return 0;
-        }
-        if((argc==2 || argc==3) && std::string_view(argv[1])=="--benchmark") {
-            const std::filesystem::path path=argc==3 ? argv[2] : "results/benchmark.csv";
-            if(path.empty()) throw std::invalid_argument("Empty benchmark output path");
-            if(path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
-            const auto report=BenchmarkRunner::run({},&std::cout);BenchmarkRunner::saveCsv(path,report);
-            for(const auto& row:report.measurements) {
-                std::cout<<row.size<<' '<<row.operation<<'/'<<row.workload<<" linear_ns="<<row.linearMedianNs<<" tree_ns="<<row.treeMedianNs;
-                if(row.speedup) std::cout<<" speedup="<<*row.speedup;
-                if(row.operation=="query") { std::cout<<" break_even_queries=";if(row.breakEvenQueries) std::cout<<*row.breakEvenQueries;else std::cout<<"none"; }
-                std::cout<<'\n';
-            }
-            std::cout<<"Measured results saved to "<<path.string()<<'\n';return 0;
         }
         if(argc!=1) { std::cerr<<"Invalid arguments. Use --help.\n";return 1; }
 #ifdef _WIN32

@@ -1,5 +1,6 @@
 #include "ui/AppTerminal.hpp"
 #include "ui/PortfolioScreen.hpp"
+#include "ui/HistoricalAnalysisScreen.hpp"
 #include <memory>
 #include <algorithm>
 namespace risktree::ui {
@@ -43,7 +44,7 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
     auto holdingInput=Input(&fields->holdings,"Holdings CSV");
     auto priceInput=Input(&fields->prices,"Prices CSV");
     MenuOption option;option.on_change=[&,fields]{controller.selectScreen(fields->selected);fields->viewport.position=0;};
-    auto menu=Menu(std::vector<std::string>{"Dashboard","Portfolio","Historical Analysis","What-if Simulator","Scenario Comparison","Data Structure Benchmark","Help / Exit"},&fields->selected,option);
+    auto menu=Menu(std::vector<std::string>{"Dashboard","Portfolio","Historical Analysis","What-if Simulator","Scenario Comparison","Help / Exit"},&fields->selected,option);
     auto load=Button("Load CSV",[&,fields]{controller.loadData(fields->holdings,fields->prices);fields->viewport.position=0;});
     auto demo=Button("Restore example",[&,fields]{controller.resetDemo();fields->viewport.position=0;});
     auto exit=Button("Exit",onExit);
@@ -51,19 +52,27 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
     auto layout=Container::Vertical({menu,holdingInput,priceInput,buttons});
     PortfolioScreen editor(controller);
     auto editorComponent=editor.component([fields,menu]{fields->editorOpen=0;fields->viewport.position=0;menu->TakeFocus();});
-    auto pages=Container::Tab({layout,editorComponent},&fields->editorOpen);
-    auto renderer=Renderer(pages,[&,fields,menu,holdingInput,priceInput,buttons,dimensions,editorComponent]{
+    HistoricalAnalysisScreen historical(controller);
+    auto historicalComponent=historical.component([fields,menu]{fields->editorOpen=0;fields->viewport.position=0;menu->TakeFocus();},dimensions);
+    auto pages=Container::Tab({layout,editorComponent,historicalComponent},&fields->editorOpen);
+    auto renderer=Renderer(pages,[&,fields,menu,holdingInput,priceInput,buttons,dimensions,editorComponent,historicalComponent]{
         const auto terminalSize=dimensions();
         if(terminalSize.dimx<64 || terminalSize.dimy<20) return renderAppView(controller,terminalSize.dimx,terminalSize.dimy);
-        if(fields->editorOpen) return editorComponent->Render();
+        if(fields->editorOpen==1) return editorComponent->Render();
+        if(fields->editorOpen==2) return historicalComponent->Render();
         return vbox({text("RiskTree | What-if Portfolio Risk Analyzer")|bold|color(Color::Cyan),
             separator(),hbox({menu->Render()|size(WIDTH,EQUAL,27),separator(),
                 renderAppView(controller,terminalSize.dimx,terminalSize.dimy,&fields->viewport)})|flex,
             separator(),hbox({text("Holdings: "),holdingInput->Render()}),
             hbox({text("Prices:   "),priceInput->Render()}),buttons->Render(),
-            text("PgUp/PgDn Home/End scroll | 1-7 screens | e edit | Tab focus | q exit")})|border;
+            text("PgUp/PgDn Home/End scroll | 1-6 screens | e edit | Tab focus | q exit")})|border;
     });
-    return CatchEvent(renderer,[&,fields,holdingInput,priceInput,menu,load,demo,exit,onExit,editor,editorComponent](Event event) mutable {
+    return CatchEvent(renderer,[&,fields,holdingInput,priceInput,menu,load,demo,exit,onExit,editor,editorComponent,historical,historicalComponent](Event event) mutable {
+        if(fields->editorOpen==2) {
+            if(event==Event::Escape) {fields->editorOpen=0;fields->viewport.position=0;menu->TakeFocus();return true;}
+            if(event==Event::Character('q') && !historical.typing()) {onExit();return true;}
+            return false;
+        }
         if(fields->editorOpen) {
             if(event==Event::Escape && !editor.pending()) {
                 fields->editorOpen=0;fields->viewport.position=0;menu->TakeFocus();return true;
@@ -84,6 +93,9 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
             controls[next]->TakeFocus();return true;
         }
         if(typing) return false;
+        if(event==Event::Character('e') && controller.screen()==AppScreen::Historical) {
+            historical.refresh();fields->editorOpen=2;historicalComponent->TakeFocus();return true;
+        }
         if(event==Event::Character('e') && controller.screen()==AppScreen::Portfolio) {
             editor.refresh();fields->editorOpen=1;editorComponent->TakeFocus();return true;
         }
@@ -100,9 +112,9 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
         }
         if(event==Event::Character('q') || event==Event::CtrlC) {onExit();return true;}
         if(event==Event::Character('h') || event==Event::Character('?')) {
-            fields->selected=6;fields->viewport.position=0;controller.selectScreen(6);menu->TakeFocus();return true;
+            fields->selected=5;fields->viewport.position=0;controller.selectScreen(5);menu->TakeFocus();return true;
         }
-        for(int i=0;i<7;++i) if(event==Event::Character(static_cast<char>('1'+i))) {
+        for(int i=0;i<6;++i) if(event==Event::Character(static_cast<char>('1'+i))) {
             fields->selected=i;fields->viewport.position=0;controller.selectScreen(i);menu->TakeFocus();return true;
         }
         return false;

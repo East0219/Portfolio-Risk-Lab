@@ -1,11 +1,10 @@
 ﻿#pragma once
-#include "BenchmarkRunner.hpp"
 #include "ScenarioComparator.hpp"
 #include <filesystem>
 #include <string>
 #include <vector>
 namespace risktree {
-enum class AppScreen { Dashboard, Portfolio, Historical, WhatIf, Comparison, Benchmark, Help };
+enum class AppScreen { Dashboard, Portfolio, Historical, WhatIf, Comparison, Help };
 struct AppState {
     Portfolio portfolio;
     std::vector<PriceSeries> history;

@@ -11,9 +11,12 @@ CPPFLAGS += -DUNICODE -D_UNICODE -DNOMINMAX
 endif
 
 TARGET := risktree$(EXEEXT)
+BENCHMARK_TARGET := build/risktree_benchmark$(EXEEXT)
 TEST_TARGET := build/risktree_tests$(EXEEXT)
 CORE_SOURCES := $(filter-out src/main.cpp,$(wildcard src/*.cpp)) $(wildcard src/ui/*.cpp)
-APP_SOURCES := $(wildcard src/*.cpp) $(wildcard src/ui/*.cpp)
+APP_SOURCES := $(filter-out src/BenchmarkRunner.cpp,$(wildcard src/*.cpp)) $(wildcard src/ui/*.cpp)
+BENCHMARK_SOURCES := tools/benchmark_main.cpp src/BenchmarkRunner.cpp src/LinearRiskCalculator.cpp src/SegmentTree.cpp src/PriceSeries.cpp
+BENCHMARK_OBJECTS := $(patsubst %.cpp,build/%.o,$(BENCHMARK_SOURCES))
 APP_OBJECTS := $(patsubst %.cpp,build/%.o,$(APP_SOURCES))
 FTXUI_OBJECT := build/third_party/ftxui/ftxui.o
 CORE_OBJECTS := $(patsubst %.cpp,build/%.o,$(CORE_SOURCES))
@@ -37,8 +40,11 @@ $(TEST_TARGET): $(CORE_OBJECTS) $(TEST_OBJECTS) $(FTXUI_OBJECT)
 test: $(TEST_TARGET)
 	./$(TEST_TARGET)
 
-benchmark: $(TARGET)
-	./$(TARGET) --benchmark
+$(BENCHMARK_TARGET): $(BENCHMARK_OBJECTS)
+	$(CXX) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+benchmark: $(BENCHMARK_TARGET)
+	./$(BENCHMARK_TARGET)
 
 clean:
 	rm -rf build $(TARGET)
@@ -47,7 +53,7 @@ package:
 	@test -f third_party/ftxui/ftxui.hpp || { echo "Missing FTXUI header"; exit 1; }
 	@test -f third_party/ftxui/ftxui.cpp || { echo "Missing FTXUI source"; exit 1; }
 	@test -f third_party/ftxui/LICENSE || { echo "Missing FTXUI license"; exit 1; }
-	tar -czf "$(PACKAGE)" Makefile README.md src include tests data third_party
+	tar -czf "$(PACKAGE)" Makefile README.md src include tools tests data third_party
 	@test $$(wc -c < "$(PACKAGE)") -le 10000000 || { echo "Package exceeds 10 MB"; exit 1; }
 
--include $(APP_OBJECTS:.o=.d) $(TEST_OBJECTS:.o=.d) $(FTXUI_OBJECT:.o=.d)
+-include $(CORE_OBJECTS:.o=.d) $(BENCHMARK_OBJECTS:.o=.d) $(TEST_OBJECTS:.o=.d) $(FTXUI_OBJECT:.o=.d)
