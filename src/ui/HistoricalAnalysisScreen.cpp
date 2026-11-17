@@ -102,7 +102,10 @@ ftxui::Element HistoricalAnalysisScreen::render(int width,int height) const {
 ftxui::Component HistoricalAnalysisScreen::component(std::function<void()> back,
     std::function<ftxui::Dimensions()> dimensions) {
     using namespace ftxui;auto s=impl_;auto self=*this;
-    InputOption inputOption;inputOption.on_change=[self]() mutable{self.apply();};
+    InputOption inputOption;
+    inputOption.multiline=false;
+    inputOption.on_change=[self]() mutable{self.apply();};
+    inputOption.on_enter=[self]() mutable{self.apply();};
     auto first=Input(&s->first,"YYYY-MM-DD",inputOption),last=Input(&s->last,"YYYY-MM-DD",inputOption);
     auto applyButton=Button("Apply",[self]() mutable{self.apply();});
     auto full=Button("Full period",[self]() mutable{self.refresh();});
