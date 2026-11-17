@@ -56,6 +56,7 @@ AppView AppController::view() const {
     v.lines.push_back(state_.exampleData ? "SYNTHETIC EXAMPLE DATA - not real market prices" : "User CSV data - supplied offline");
     if(screen_==AppScreen::Help) {
         v.lines.insert(v.lines.end(),{"1-7: switch screens when not typing | arrows: menu | Tab: focus", "h / ?: help | Esc: Dashboard | q / Ctrl-C: exit",
+            "PageUp/PageDown: scroll content | Home/End: first/last content (outside CSV inputs)",
             "CSV fields accept paths. Load validates both files before replacing state.",
             "Demo restores synthetic data. Resize redraws automatically; small terminals show a notice.",
             "What-if assumptions only, not forecasts. Fixed holdings; no fees/taxes/dividends.",

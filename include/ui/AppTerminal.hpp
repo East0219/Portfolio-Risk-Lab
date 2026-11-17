@@ -3,7 +3,13 @@
 #include "ftxui.hpp"
 #include <functional>
 namespace risktree::ui {
-ftxui::Component makeAppComponent(AppController&,std::function<void()> onExit);
-ftxui::Element renderAppView(const AppController&,int width,int height);
+struct ContentViewport {
+    int position=0;
+    ftxui::Box contentBox, paneBox;
+};
+ftxui::Component makeAppComponent(AppController&,std::function<void()> onExit,
+    std::function<ftxui::Dimensions()> dimensions = ftxui::Terminal::Size);
+ftxui::Element renderAppView(const AppController&,int width,int height,
+    ContentViewport* viewport = nullptr);
 int runTerminal(AppController&);
 }

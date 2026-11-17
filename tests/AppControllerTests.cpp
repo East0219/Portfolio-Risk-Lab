@@ -53,6 +53,48 @@ void runAppControllerTests() {
     auto smallCanvas=Screen::Create(Dimension::Fixed(50),Dimension::Fixed(10));
     Render(smallCanvas,ui::renderAppView(app,50,10));
     check(smallCanvas.ToString().find("terminal too small")!=std::string::npos);
+    Portfolio manyHoldings;
+    std::vector<PriceSeries> manyPrices;
+    for(int i=0;i<30;++i) {
+        const std::string ticker="HOLDING_"+(i<10 ? std::string("0") : std::string{})+std::to_string(i);
+        manyHoldings.add({ticker,1,1});
+        manyPrices.emplace_back(ticker,std::vector<PricePoint>{{"2024-01-01",10},{"2024-01-02",11}});
+    }
+    check(app.replaceData(manyHoldings,manyPrices));
+    check(!app.loadData("missing.csv","missing.csv"));
+    app.selectScreen(1);
+    Dimensions testSize{80,20};
+    auto scrollable=ui::makeAppComponent(app,[]{},[&]{return testSize;});
+    scrollable->TakeFocus();
+    const auto draw=[&] {
+        auto canvas=Screen::Create(Dimension::Fixed(testSize.dimx),Dimension::Fixed(testSize.dimy));
+        Render(canvas,scrollable->Render());return canvas.ToString();
+    };
+    const auto top=draw();
+    check(top.find("HOLDING_00")!=std::string::npos && top.find("HOLDING_29")==std::string::npos);
+    std::string visited=top;
+    for(int i=0;i<40;++i) {
+        check(scrollable->OnEvent(Event::PageDown));visited+=draw();
+        check(app.screen()==AppScreen::Portfolio);
+    }
+    for(int i=0;i<30;++i) {
+        const auto ticker="HOLDING_"+(i<10 ? std::string("0") : std::string{})+std::to_string(i);
+        check(visited.find(ticker)!=std::string::npos);
+    }
+    check(scrollable->OnEvent(Event::End));
+    check(draw().find("Error:")!=std::string::npos);
+    check(draw().find("reading")!=std::string::npos);
+    check(scrollable->OnEvent(Event::PageUp));
+    check(draw()!=top);
+    check(scrollable->OnEvent(Event::Home));check(draw()==top);
+    // Input cursor Home/End must not scroll the content pane.
+    scrollable->OnEvent(Event::Tab);scrollable->OnEvent(Event::End);
+    check(draw().find("HOLDING_00")!=std::string::npos);
+    scrollable->OnEvent(Event::Escape);scrollable->OnEvent(Event::Character('2'));
+    check(draw().find("HOLDING_00")!=std::string::npos);
+    scrollable->OnEvent(Event::End);(void)draw();
+    testSize={100,30};check(draw().find("Error:")!=std::string::npos);
+    scrollable->OnEvent(Event::Home);check(draw().find("HOLDING_00")!=std::string::npos);
     char name[]="risktree", help[]="--help", demo[]="--demo", unknown[]="--unknown";
     char* args[]={name,help};check(app.run(2,args)==0);
     args[1]=demo;check(app.run(2,args)==0);
