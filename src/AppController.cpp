@@ -93,6 +93,7 @@ AppView AppController::view() const {
             "Demo restores synthetic data. Resize redraws automatically; small terminals show a notice.",
             "What-if assumptions only, not forecasts. Fixed holdings; no fees/taxes/dividends.",
             "Portfolio: e opens editor; select holding, edit fields, action, then confirm.",
+            "Historical Analysis: e opens date inputs and the MDD chart.",
             "More detailed screen controls/charts remain in other UI issues."});return v;
     }
     if(screen_==AppScreen::Benchmark) {
@@ -105,7 +106,10 @@ AppView AppController::view() const {
         v.lines.push_back(h.startDate+" -> "+h.endDate);
         v.lines.push_back("Portfolio value: "+number(h.endValue)+" | Period return: "+number(h.returnRate*100)+"%");
         v.lines.push_back("MDD: "+number(h.risk.maxDrawdown*100)+"% | "+h.drawdownPeakDate+" -> "+h.drawdownTroughDate);
-        if(screen_==AppScreen::Historical) v.lines.push_back(h.drawdownDescription);
+        if(screen_==AppScreen::Historical) {
+            v.lines.push_back("Press e to select dates and view the MDD chart");
+            v.lines.push_back(h.drawdownDescription);
+        }
     }
     if(screen_==AppScreen::Portfolio) {
         v.lines.push_back("Press e to edit holdings and save/load CSV files");
