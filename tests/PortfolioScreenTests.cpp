@@ -1,4 +1,4 @@
-﻿#include "ui/PortfolioScreen.hpp"
+#include "ui/PortfolioScreen.hpp"
 #include "ui/AppTerminal.hpp"
 #include <fstream>
 #include <iostream>
@@ -41,12 +41,44 @@ void runPortfolioScreenTests() {
     struct Cleanup {std::filesystem::path path;~Cleanup(){std::error_code e;std::filesystem::remove_all(path,e);}} cleanup{dir};
     const auto holdings=dir/"holdings.csv",history=dir/"prices.csv";
     editor.setPaths(holdings.string(),history.string());check(editor.stage(PortfolioAction::Save));
-    check(editor.feedback().find("overwritten")!=std::string::npos);check(editor.confirm());
+    check(editor.feedback().find("overwritten")!=std::string::npos);const bool saved=editor.confirm();if(!saved) std::cerr<<editor.feedback()<<std::endl;check(saved);
     AppController restored;PortfolioScreen restoreScreen(restored);
     restoreScreen.setPaths(holdings.string(),history.string());check(restoreScreen.stage(PortfolioAction::Load));check(restoreScreen.confirm());
     check(restored.state().portfolio.at(1).quantity==3 && restored.state().portfolio.at(1).averageCost==18);
     check(restored.state().historical->endValue==78 && !restored.state().exampleData);
     check(!app.saveData(holdings,holdings));
+    const auto real=dir/"real",alias=dir/"alias";
+    std::filesystem::create_directory(real);
+    std::error_code aliasError;
+    std::filesystem::create_directory_symlink(real,alias,aliasError);
+    auto checkAlias=[&](const std::filesystem::path& actual,const std::filesystem::path& link) {
+        const auto first=actual/"new.csv",second=link/"new.csv";
+        check(!std::filesystem::exists(first) && !std::filesystem::exists(second));
+        const auto value=app.state().historical->endValue;
+        check(!app.saveData(first,second));
+        check(app.view().feedback.find("different files")!=std::string::npos);
+        check(!std::filesystem::exists(first) && !std::filesystem::exists(second));
+        check(app.state().historical->endValue==value);
+        // Existing aliases must be rejected without truncating their contents.
+        { std::ofstream out(actual/"existing.csv");out<<"sentinel"; }
+        check(!app.saveData(actual/"existing.csv",link/"existing.csv"));
+        std::ifstream in(actual/"existing.csv");std::string contents;in>>contents;
+        check(contents=="sentinel");
+        // Distinct filenames under the same directory alias remain valid.
+        check(app.saveData(actual/"positions.csv",link/"prices.csv"));
+        AppController reloaded;
+        check(reloaded.loadData(actual/"positions.csv",link/"prices.csv"));
+        check(reloaded.state().historical->endValue==value);
+    };
+    if(!aliasError) checkAlias(real,alias);
+    else {
+        // Windows without symlink permission can run this regression using a
+        // pre-created junction under the ignored build directory.
+        auto fixture=std::filesystem::path{"build/csv-alias-fixture"};
+        if(!std::filesystem::exists(fixture)) fixture="csv-alias-fixture";
+        if(std::filesystem::exists(fixture/"alias")) checkAlias(fixture/"real",fixture/"alias");
+        else std::cout<<"SKIP directory alias regression: "<<aliasError.message()<<'\n';
+    }
     editor.setPaths("",history.string());check(!editor.stage(PortfolioAction::Save));
     editor.setPaths((dir/"missing.csv").string(),history.string());check(editor.stage(PortfolioAction::Load));check(!editor.confirm());
     check(app.state().historical->endValue==78);

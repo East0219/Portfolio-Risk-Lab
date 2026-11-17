@@ -64,7 +64,11 @@ bool AppController::removePosition(std::string_view ticker) {
 bool AppController::saveData(const std::filesystem::path& holdings,const std::filesystem::path& prices) {
     try {
         if(holdings.empty() || prices.empty()) throw std::invalid_argument("CSV paths must not be empty");
-        if(std::filesystem::absolute(holdings).lexically_normal()==std::filesystem::absolute(prices).lexically_normal() ||
+        // Resolve existing ancestors even when the destination files do not
+        // exist yet (e.g. real/new.csv and symlink-to-real/new.csv).
+        const auto holdingsDestination=std::filesystem::weakly_canonical(std::filesystem::absolute(holdings));
+        const auto pricesDestination=std::filesystem::weakly_canonical(std::filesystem::absolute(prices));
+        if(holdingsDestination==pricesDestination ||
            (std::filesystem::exists(holdings) && std::filesystem::exists(prices) && std::filesystem::equivalent(holdings,prices)))
             throw std::invalid_argument("Holdings and prices must use different files");
         CsvStorage::savePortfolio(holdings,state_.portfolio);CsvStorage::savePrices(prices,state_.history);
