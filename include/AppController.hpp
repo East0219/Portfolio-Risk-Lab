@@ -1,10 +1,35 @@
-#pragma once
-
+﻿#pragma once
+#include "BenchmarkRunner.hpp"
+#include "ScenarioComparator.hpp"
+#include <filesystem>
+#include <string>
+#include <vector>
 namespace risktree {
-
+enum class AppScreen { Dashboard, Portfolio, Historical, WhatIf, Comparison, Benchmark, Help };
+struct AppState {
+    Portfolio portfolio;
+    std::vector<PriceSeries> history;
+    std::optional<HistoricalAnalysis> historical;
+    std::vector<NamedScenario> scenarios;
+    std::optional<ScenarioComparison> comparison;
+    bool exampleData=true;
+};
+struct AppView { std::string title; std::vector<std::string> lines; std::string feedback; };
+// View-independent application state; financial work is delegated to core engines.
 class AppController {
 public:
-    int run(int argc, char* argv[]);
+    AppController();
+    int run(int argc,char* argv[]);
+    [[nodiscard]] const AppState& state() const noexcept;
+    [[nodiscard]] AppScreen screen() const noexcept;
+    bool selectScreen(int index);
+    bool replaceData(Portfolio portfolio,std::vector<PriceSeries> history,bool example=false);
+    bool loadData(const std::filesystem::path& holdings,const std::filesystem::path& prices);
+    bool resetDemo();
+    [[nodiscard]] AppView view() const;
+private:
+    AppState state_;
+    AppScreen screen_=AppScreen::Dashboard;
+    std::string feedback_;
 };
-
 } // namespace risktree
