@@ -1,0 +1,74 @@
+﻿#include "ui/PortfolioScreen.hpp"
+#include "ui/AppTerminal.hpp"
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+namespace {
+int checks=0;
+void check(bool ok) {++checks;if(!ok) throw std::runtime_error("PortfolioScreen check "+std::to_string(checks));}
+}
+void runPortfolioScreenTests() {
+    using namespace risktree;using namespace risktree::ui;using namespace ftxui;
+    AppController app;
+    const std::vector<PriceSeries> prices{PriceSeries{"A",{{"2024-01-01",10},{"2024-01-02",12}}},
+        PriceSeries{"B",{{"2024-01-01",20},{"2024-01-02",22}}}};
+    check(app.replaceData(Portfolio{{{"A",1,8}}},prices));
+    PortfolioScreen editor(app);
+    check(editor.form().ticker=="A");
+    editor.setForm({"B","2","18"});check(editor.stage(PortfolioAction::Add));
+    check(app.state().portfolio.size()==1 && editor.pending());
+    editor.cancel();check(!editor.pending() && app.state().portfolio.size()==1);
+    check(editor.stage(PortfolioAction::Add));check(editor.confirm());
+    check(app.state().portfolio.size()==2 && app.state().historical->endValue==56);
+    check(app.state().comparison->rows.size()==3);
+    editor.select(1);check(editor.form().ticker=="B" && editor.form().quantity=="2");
+    editor.setForm({"B","3","18"});check(editor.stage(PortfolioAction::Change));
+    editor.setForm({"B","999","18"}); // confirmation uses the staged snapshot
+    check(editor.confirm());check(app.state().portfolio.at(1).quantity==3 && app.state().historical->endValue==78);
+    check(app.state().scenarios[1].result.summary().before.totalValue==78);
+    for(const auto& input:{PortfolioForm{"C","0","1"},{"C","-1","1"},{"C","nan","1"},
+        {"C","1","inf"},{"C","1","-1"},{"C","1x","1"},{"","1","1"}}) {
+        editor.setForm(input);check(!editor.stage(PortfolioAction::Add));check(!editor.pending());
+        check(editor.feedback().find("Error:")!=std::string::npos);
+    }
+    editor.setForm({"A","1","1"});check(!editor.stage(PortfolioAction::Add));
+    editor.setForm({"C","1","1"});check(editor.stage(PortfolioAction::Change));check(!editor.confirm());
+    check(app.state().portfolio.at(1).ticker=="B" && app.state().historical->endValue==78);
+    editor.refresh();
+    auto dir=std::filesystem::temp_directory_path()/"risktree-portfolio-screen-tests";
+    for(unsigned i=0;std::filesystem::exists(dir);++i) dir=std::filesystem::temp_directory_path()/("risktree-portfolio-screen-tests-"+std::to_string(i));
+    std::filesystem::create_directory(dir);
+    struct Cleanup {std::filesystem::path path;~Cleanup(){std::error_code e;std::filesystem::remove_all(path,e);}} cleanup{dir};
+    const auto holdings=dir/"holdings.csv",history=dir/"prices.csv";
+    editor.setPaths(holdings.string(),history.string());check(editor.stage(PortfolioAction::Save));
+    check(editor.feedback().find("overwritten")!=std::string::npos);check(editor.confirm());
+    AppController restored;PortfolioScreen restoreScreen(restored);
+    restoreScreen.setPaths(holdings.string(),history.string());check(restoreScreen.stage(PortfolioAction::Load));check(restoreScreen.confirm());
+    check(restored.state().portfolio.at(1).quantity==3 && restored.state().portfolio.at(1).averageCost==18);
+    check(restored.state().historical->endValue==78 && !restored.state().exampleData);
+    check(!app.saveData(holdings,holdings));
+    editor.setPaths("",history.string());check(!editor.stage(PortfolioAction::Save));
+    editor.setPaths((dir/"missing.csv").string(),history.string());check(editor.stage(PortfolioAction::Load));check(!editor.confirm());
+    check(app.state().historical->endValue==78);
+    editor.select(0);check(editor.stage(PortfolioAction::Delete));check(editor.confirm());
+    check(app.state().portfolio.size()==1 && app.state().historical->endValue==66);
+    check(editor.stage(PortfolioAction::Delete));check(editor.confirm());
+    check(app.state().portfolio.empty() && !app.state().historical && app.state().scenarios.empty());
+    check(!editor.stage(PortfolioAction::Delete));
+    editor.setForm({"A","1","8"});check(editor.stage(PortfolioAction::Add));check(editor.confirm());
+    check(app.state().historical->endValue==12);
+    bool back=false;auto component=editor.component([&]{back=true;});component->TakeFocus();
+    editor.setForm({"A","2","8"});check(editor.stage(PortfolioAction::Change));
+    check(component->OnEvent(Event::Escape) && !editor.pending());check(app.state().portfolio.at(0).quantity==1);
+    check(editor.stage(PortfolioAction::Change));check(component->OnEvent(Event::Return));check(app.state().portfolio.at(0).quantity==2);
+    component->OnEvent(Event::Tab);check(editor.typing());
+    component->OnEvent(Event::Character('q'));check(!back);
+    auto canvas=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(canvas,component->Render());
+    check(canvas.ToString().find("Portfolio editor")!=std::string::npos && canvas.ToString().find("Save CSV")!=std::string::npos);
+    app.selectScreen(1);auto root=makeAppComponent(app,[]{},[]{return Dimensions{80,20};});root->TakeFocus();
+    check(root->OnEvent(Event::Character('e')));
+    auto modal=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(modal,root->Render());
+    check(modal.ToString().find("Portfolio editor")!=std::string::npos);
+    check(root->OnEvent(Event::Escape));check(app.screen()==AppScreen::Portfolio);
+    std::cout<<"PortfolioScreen: "<<checks<<" checks passed.\n";
+}

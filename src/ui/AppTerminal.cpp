@@ -1,4 +1,5 @@
 #include "ui/AppTerminal.hpp"
+#include "ui/PortfolioScreen.hpp"
 #include <memory>
 #include <algorithm>
 namespace risktree::ui {
@@ -37,7 +38,7 @@ ftxui::Element renderAppView(const AppController& controller,int width,int heigh
 }
 ftxui::Component makeAppComponent(AppController& controller,std::function<void()> onExit,std::function<ftxui::Dimensions()> dimensions) {
     using namespace ftxui;
-    struct Fields { int selected=0;ContentViewport viewport;std::string holdings="data/sample_portfolio.csv",prices="data/sample_prices.csv"; };
+    struct Fields { int selected=0,editorOpen=0;ContentViewport viewport;std::string holdings="data/sample_portfolio.csv",prices="data/sample_prices.csv"; };
     auto fields=std::make_shared<Fields>();fields->selected=static_cast<int>(controller.screen());
     auto holdingInput=Input(&fields->holdings,"Holdings CSV");
     auto priceInput=Input(&fields->prices,"Prices CSV");
@@ -48,17 +49,28 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
     auto exit=Button("Exit",onExit);
     auto buttons=Container::Horizontal({load,demo,exit});
     auto layout=Container::Vertical({menu,holdingInput,priceInput,buttons});
-    auto renderer=Renderer(layout,[&,fields,menu,holdingInput,priceInput,buttons,dimensions]{
+    PortfolioScreen editor(controller);
+    auto editorComponent=editor.component([fields,menu]{fields->editorOpen=0;fields->viewport.position=0;menu->TakeFocus();});
+    auto pages=Container::Tab({layout,editorComponent},&fields->editorOpen);
+    auto renderer=Renderer(pages,[&,fields,menu,holdingInput,priceInput,buttons,dimensions,editorComponent]{
         const auto terminalSize=dimensions();
         if(terminalSize.dimx<64 || terminalSize.dimy<20) return renderAppView(controller,terminalSize.dimx,terminalSize.dimy);
+        if(fields->editorOpen) return editorComponent->Render();
         return vbox({text("RiskTree | What-if Portfolio Risk Analyzer")|bold|color(Color::Cyan),
             separator(),hbox({menu->Render()|size(WIDTH,EQUAL,27),separator(),
                 renderAppView(controller,terminalSize.dimx,terminalSize.dimy,&fields->viewport)})|flex,
             separator(),hbox({text("Holdings: "),holdingInput->Render()}),
             hbox({text("Prices:   "),priceInput->Render()}),buttons->Render(),
-            text("PgUp/PgDn Home/End: scroll | 1-7 screens | Tab focus | h help | q exit")})|border;
+            text("PgUp/PgDn Home/End scroll | 1-7 screens | e edit | Tab focus | q exit")})|border;
     });
-    return CatchEvent(renderer,[&,fields,holdingInput,priceInput,menu,load,demo,exit,onExit](Event event){
+    return CatchEvent(renderer,[&,fields,holdingInput,priceInput,menu,load,demo,exit,onExit,editor,editorComponent](Event event) mutable {
+        if(fields->editorOpen) {
+            if(event==Event::Escape && !editor.pending()) {
+                fields->editorOpen=0;fields->viewport.position=0;menu->TakeFocus();return true;
+            }
+            if(event==Event::Character('q') && !editor.typing() && !editor.pending()) {onExit();return true;}
+            return false;
+        }
         const bool typing=holdingInput->Focused() || priceInput->Focused();
         if(event==Event::Escape) { fields->selected=0;fields->viewport.position=0;controller.selectScreen(0);menu->TakeFocus();return true; }
         // FTXUI Menu uses Tab for menu entries by default. Reserve Tab here for
@@ -72,6 +84,9 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
             controls[next]->TakeFocus();return true;
         }
         if(typing) return false;
+        if(event==Event::Character('e') && controller.screen()==AppScreen::Portfolio) {
+            editor.refresh();fields->editorOpen=1;editorComponent->TakeFocus();return true;
+        }
         if(event==Event::PageUp || event==Event::PageDown || event==Event::Home || event==Event::End) {
             auto& viewport=fields->viewport;
             const int last=std::max(0,viewport.contentBox.y_max-viewport.contentBox.y_min);

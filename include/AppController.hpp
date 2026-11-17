@@ -26,6 +26,10 @@ public:
     bool replaceData(Portfolio portfolio,std::vector<PriceSeries> history,bool example=false);
     bool loadData(const std::filesystem::path& holdings,const std::filesystem::path& prices);
     bool resetDemo();
+    bool addPosition(Position position);
+    bool updatePosition(std::string_view ticker,Position replacement);
+    bool removePosition(std::string_view ticker);
+    bool saveData(const std::filesystem::path& holdings,const std::filesystem::path& prices);
     [[nodiscard]] AppView view() const;
 private:
     AppState state_;

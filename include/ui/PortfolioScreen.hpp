@@ -1,11 +1,29 @@
-#pragma once
-
+﻿#pragma once
+#include "AppController.hpp"
+#include "ftxui.hpp"
+#include <functional>
+#include <memory>
 namespace risktree::ui {
-
-// TODO: Implement the FTXUI screen; keep financial calculations in core classes.
+struct PortfolioForm { std::string ticker,quantity,averageCost; };
+enum class PortfolioAction { Add, Change, Delete, Save, Load };
+// UI input/confirmation only; Portfolio and AppController own financial logic.
 class PortfolioScreen {
 public:
-    PortfolioScreen() = default;
+    explicit PortfolioScreen(AppController&);
+    void refresh();
+    void select(std::size_t index);
+    void setForm(PortfolioForm);
+    [[nodiscard]] PortfolioForm form() const;
+    void setPaths(std::string holdings,std::string prices);
+    bool stage(PortfolioAction);
+    bool confirm();
+    void cancel();
+    [[nodiscard]] bool pending() const;
+    [[nodiscard]] const std::string& feedback() const;
+    [[nodiscard]] bool typing() const;
+    ftxui::Component component(std::function<void()> back);
+private:
+    struct Impl;
+    std::shared_ptr<Impl> impl_;
 };
-
-} // namespace risktree::ui
+}

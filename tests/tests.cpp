@@ -15,6 +15,7 @@ void runScenarioTests();
 void runScenarioComparatorTests();
 void runBenchmarkTests();
 void runAppControllerTests();
+void runPortfolioScreenTests();
 
 namespace {
 int checks = 0;
@@ -122,6 +123,7 @@ int main() {
         runScenarioComparatorTests();
         runBenchmarkTests();
         runAppControllerTests();
+        runPortfolioScreenTests();
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "Test failure: " << error.what() << '\n';
