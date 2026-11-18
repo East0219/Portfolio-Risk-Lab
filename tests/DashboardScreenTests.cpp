@@ -15,6 +15,11 @@ void runDashboardTests() {
     using namespace risktree;using namespace risktree::ui;using namespace ftxui;
     AppController app;DashboardScreen dashboard(app);
     check(draw(dashboard).find("SYNTHETIC EXAMPLE")!=std::string::npos);
+    {
+        auto screen=Screen::Create(Dimension::Fixed(100),Dimension::Fixed(80));
+        Render(screen,dashboard.render(100,true));
+        check(screen.ToString().find("Bond fund")!=std::string::npos);
+    }
     const Portfolio p{{{"A",2,8},{"B",1,20}}};
     const std::vector<PriceSeries> prices{
         PriceSeries{"A",{{"2024-01-01",10},{"2024-01-02",12},{"2024-01-03",999}}},

@@ -83,7 +83,7 @@ bool AppController::saveData(const std::filesystem::path& holdings,const std::fi
     } catch(const std::exception& e) { feedback_="Error saving CSV (files may be partially written): "+std::string(e.what());return false; }
 }
 bool AppController::resetDemo() {
-    Portfolio p{{{"DEMO_A",10,90},{"DEMO_B",5,180},{"DEMO_C",20,45}}};
+    Portfolio p{{{"DEMO_A",10,90,"Equity"},{"DEMO_B",5,180,"Bond fund"},{"DEMO_C",20,45,"Equity"}}};
     return replaceData(std::move(p),{
         PriceSeries::synthetic("DEMO_A","2026-01-01",60,100,42),
         PriceSeries::synthetic("DEMO_B","2026-01-01",60,200,43),

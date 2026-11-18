@@ -5,6 +5,8 @@
 namespace risktree::ui {
 struct ContentViewport {
     int position=0;
+    bool byClass=false;
+    ftxui::Box allocationButton, simulatorButton;
     ftxui::Box contentBox, paneBox;
 };
 ftxui::Component makeAppComponent(AppController&,std::function<void()> onExit,

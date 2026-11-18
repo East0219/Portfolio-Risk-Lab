@@ -1,10 +1,12 @@
 ﻿#pragma once
 #include "RiskAnalyzer.hpp"
+#include <array>
 
 namespace risktree {
 enum class ScenarioPreset { Optimistic, Neutral, Pessimistic, Custom };
 // Trend represents rising, flat or falling prices according to each change rate.
 enum class ScenarioPattern { Trend, CrashRecovery, Oscillating };
+using PriceTargets = std::array<std::optional<double>,31>;
 struct ScenarioChange { std::string ticker; double rate; }; // fraction, > -1
 struct ScenarioContribution { std::string ticker; double valueChange; double returnContribution; };
 struct ScenarioSummary {
@@ -26,6 +28,7 @@ public:
     void editPoint(std::string_view ticker, std::size_t day, double price);
     // Multiply dates [day,30] by 1+rate. Transactional copy/rebuild and terminal
     // validation O(MD + M^2); failure preserves prices, values and tree.
+    void replacePath(std::string_view ticker, const PriceTargets& targets);
     void applyShock(std::string_view ticker, std::size_t day, double rate);
 private:
     friend class ScenarioEngine;

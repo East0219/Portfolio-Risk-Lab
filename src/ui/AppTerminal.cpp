@@ -32,7 +32,7 @@ ftxui::Element renderAppView(const AppController& controller,int width,int heigh
     for(const auto& line:view.lines) lines.push_back(paragraph(line));
     lines.push_back(separator());lines.push_back(paragraph(view.feedback)|color(Color::Yellow));
     auto document=controller.screen()==AppScreen::Dashboard
-        ? vbox({DashboardScreen(controller).render(width-32),separator(),paragraph(view.feedback)|color(Color::Yellow)})
+        ? vbox({DashboardScreen(controller).render(width-32,viewport && viewport->byClass),separator(),paragraph(view.feedback)|color(Color::Yellow)})
         : vbox(std::move(lines));
     if(viewport) {
         document=std::make_shared<MeasureDocument>(document,viewport->contentBox)
@@ -67,12 +67,16 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
         if(fields->editorOpen==1) return editorComponent->Render();
         if(fields->editorOpen==2) return historicalComponent->Render();
         if(fields->editorOpen==3) return whatIfComponent->Render();
+        auto actions=controller.screen()==AppScreen::Dashboard
+            ? hbox({text(fields->viewport.byClass ? "[ Asset classes / a ]" : "[ Holdings / a ]")|reflect(fields->viewport.allocationButton),
+                    text("  "),text("[ Open What-if / w ]")|reflect(fields->viewport.simulatorButton)})
+            : text("");
         return vbox({text("RiskTree | What-if Portfolio Risk Analyzer")|bold|color(Color::Cyan),
-            separator(),hbox({menu->Render()|size(WIDTH,EQUAL,27),separator(),
+            actions,separator(),hbox({menu->Render()|size(WIDTH,EQUAL,27),separator(),
                 renderAppView(controller,terminalSize.dimx,terminalSize.dimy,&fields->viewport)})|flex,
             separator(),hbox({text("Holdings: "),holdingInput->Render()}),
             hbox({text("Prices:   "),priceInput->Render()}),buttons->Render(),
-            text("PgUp/PgDn Home/End scroll | 1-6 screens | e edit | Tab focus | q exit")})|border;
+            text("PgUp/PgDn Home/End scroll | 1-6 screens | e edit | Tab focus | q exit")})|border|color(Color::RGB(29,53,76))|bgcolor(Color::RGB(245,242,231));
     });
     return CatchEvent(renderer,[&,fields,holdingInput,priceInput,menu,load,demo,exit,onExit,editor,editorComponent,historical,historicalComponent,whatIf,whatIfComponent](Event event) mutable {
         if(fields->editorOpen==3) {
@@ -103,6 +107,25 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
             const auto next=event==Event::Tab ? (current+1)%controls.size()
                 : (current+controls.size()-1)%controls.size();
             controls[next]->TakeFocus();return true;
+        }
+        const bool click=event.is_mouse() && event.mouse().button==Mouse::Left && event.mouse().motion==Mouse::Pressed;
+        if(controller.screen()==AppScreen::Dashboard) {
+            if((!typing && event==Event::Character('a')) || (click && fields->viewport.allocationButton.Contain(event.mouse().x,event.mouse().y))) {
+                fields->viewport.byClass=!fields->viewport.byClass;
+                fields->viewport.position=0;
+                return true;
+            }
+            if((!typing && event==Event::Character('w')) || (click && fields->viewport.simulatorButton.Contain(event.mouse().x,event.mouse().y))) {
+                whatIf.refresh(); fields->editorOpen=3; whatIfComponent->TakeFocus(); return true;
+            }
+        }
+        if(event.is_mouse() && fields->viewport.paneBox.Contain(event.mouse().x,event.mouse().y)) {
+            const auto button=event.mouse().button;
+            if(button==Mouse::WheelUp || button==Mouse::WheelDown) {
+                auto& v=fields->viewport;
+                v.position=std::clamp(v.position+(button==Mouse::WheelUp ? -3 : 3),0,std::max(0,v.contentBox.y_max-v.contentBox.y_min));
+                return true;
+            }
         }
         if(typing) return false;
         if(event==Event::Character('e') && controller.screen()==AppScreen::WhatIf) {
@@ -136,7 +159,7 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
     });
 }
 int runTerminal(AppController& controller) {
-    auto app=ftxui::App::Fullscreen();app.TrackMouse(false);
+    auto app=ftxui::App::Fullscreen();app.TrackMouse(true);
     auto component=makeAppComponent(controller,app.ExitLoopClosure());app.Loop(component);return 0;
 }
 } // namespace risktree::ui
