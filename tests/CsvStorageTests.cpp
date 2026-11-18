@@ -62,6 +62,13 @@ void runCsvTests() {
     check(portfolio.size() == 2); // Failed load did not replace caller state.
     std::istringstream headerOnly("ticker,quantity,average_cost\n");
     check(CsvStorage::readPortfolio(headerOnly).empty());
+    check(portfolio.at(0).assetClass.empty());
+    Portfolio classified;
+    classified.add({"FUND", 2, 10, "Bond, short term"});
+    std::ostringstream classifiedCsv;
+    CsvStorage::writePortfolio(classifiedCsv, classified);
+    std::istringstream classifiedInput(classifiedCsv.str());
+    check(CsvStorage::readPortfolio(classifiedInput).at(0).assetClass == "Bond, short term");
     std::ostringstream emptyPrices;
     CsvStorage::writePrices(emptyPrices, {});
     std::istringstream emptyRestore(emptyPrices.str());

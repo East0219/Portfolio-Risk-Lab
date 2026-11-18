@@ -133,3 +133,5 @@ Future prices는 선택 종목의 날짜별 가격과 포트폴리오 가치를 
 원본 포트폴리오·주가와 기존 시나리오는 변경하지 않으며 금융 계산은 엔진에 위임합니다.
 공통 과거 데이터가 없으면 가상 가격을 임의 생성하지 않고 안내합니다.
 이 기능은 예측·확률 추정이 아닌 가정 실험이며 고정 수량·단일 통화·매매/수수료/세금/배당 제외입니다.
+
+Holdings CSV accepts an optional fourth column, `asset_class`. Saves include this column. Empty classes are displayed as Unclassified.
