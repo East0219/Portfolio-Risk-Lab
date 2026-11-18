@@ -14,6 +14,7 @@ struct Position {
     std::string ticker;
     double quantity;
     double averageCost;
+    std::string assetClass{};
 };
 
 struct PriceQuote {

@@ -53,9 +53,12 @@ double number(const std::string& text) {
 }
 template<class Consume>
 void readRows(std::istream& input, const std::string& source,
-              const std::vector<std::string>& header, Consume consume) {
+              const std::vector<std::string>& header, Consume consume, std::string optionalColumn = {}) {
     std::string line;
     std::size_t lineNumber = 0;
+    auto extended = header;
+    if (!optionalColumn.empty()) extended.push_back(optionalColumn);
+    std::size_t columns = 0;
     bool sawHeader = false;
     while (std::getline(input, line)) {
         ++lineNumber;
@@ -65,10 +68,11 @@ void readRows(std::istream& input, const std::string& source,
         try {
             auto row = fields(line);
             if (!sawHeader) {
-                if (row != header) throw std::invalid_argument("Unexpected CSV header or column order");
+                columns = row.size();
+                if (row != header && row != extended) throw std::invalid_argument("Unexpected CSV header or column order");
                 sawHeader = true;
             } else {
-                if (row.size() != header.size()) throw std::invalid_argument("Wrong column count");
+                if (row.size() != columns) throw std::invalid_argument("Wrong column count");
                 consume(row);
             }
         } catch (const std::invalid_argument& error) { fail(source, lineNumber, error.what()); }
@@ -108,8 +112,8 @@ void save(const std::filesystem::path& path, Write write) {
 Portfolio CsvStorage::readPortfolio(std::istream& input, const std::string& source) {
     Portfolio result;
     readRows(input, source, {"ticker", "quantity", "average_cost"}, [&](const auto& row) {
-        result.add({row[0], number(row[1]), number(row[2])});
-    });
+        result.add({row[0], number(row[1]), number(row[2]), row.size() == 4 ? row[3] : ""});
+    }, "asset_class");
     return result;
 }
 std::vector<PriceSeries> CsvStorage::readPrices(std::istream& input, const std::string& source) {
@@ -124,9 +128,9 @@ std::vector<PriceSeries> CsvStorage::readPrices(std::istream& input, const std::
 }
 void CsvStorage::writePortfolio(std::ostream& output, const Portfolio& portfolio) {
     auto contents = buffer();
-    contents << "ticker,quantity,average_cost\n";
+    contents << "ticker,quantity,average_cost,asset_class\n";
     for (const auto& position : portfolio.positions())
-        contents << quoted(position.ticker) << ',' << position.quantity << ',' << position.averageCost << '\n';
+        contents << quoted(position.ticker) << ',' << position.quantity << ',' << position.averageCost << ',' << quoted(position.assetClass) << '\n';
     emit(output, contents.str());
 }
 void CsvStorage::writePrices(std::ostream& output, const std::vector<PriceSeries>& series) {

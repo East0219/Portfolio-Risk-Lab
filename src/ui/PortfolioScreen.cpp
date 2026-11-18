@@ -31,7 +31,7 @@ struct PortfolioScreen::Impl {
         if(entries.empty()) { entries.push_back("(no holdings)");selected=0;form={};return; }
         if(selected<0 || static_cast<std::size_t>(selected)>=app.state().portfolio.size()) selected=0;
         const auto& p=app.state().portfolio.at(static_cast<std::size_t>(selected));
-        form={p.ticker,number(p.quantity),number(p.averageCost)};
+        form={p.ticker,number(p.quantity),number(p.averageCost),p.assetClass};
     }
 };
 PortfolioScreen::PortfolioScreen(AppController& app):impl_(std::make_shared<Impl>(app)) {}
@@ -52,7 +52,7 @@ bool PortfolioScreen::stage(PortfolioAction action) {
     try {
         switch(action) {
         case PortfolioAction::Add: case PortfolioAction::Change: {
-            Position p{s.form.ticker,parse(s.form.quantity),parse(s.form.averageCost)};
+            Position p{s.form.ticker,parse(s.form.quantity),parse(s.form.averageCost),s.form.assetClass};
             auto trial=s.app.state().portfolio;
             if(action==PortfolioAction::Add) trial.add(p);
             else {
@@ -95,6 +95,8 @@ ftxui::Component PortfolioScreen::component(std::function<void()> back) {
     MenuOption option;option.on_change=[s]{s->refresh();};
     auto list=Menu(&s->entries,&s->selected,option);
     auto ticker=Input(&s->form.ticker,"Ticker"),quantity=Input(&s->form.quantity,"Quantity"),cost=Input(&s->form.averageCost,"Average cost");
+    InputOption single; single.multiline=false;
+    auto category=Input(&s->form.assetClass,"Unclassified",single);
     auto holdings=Input(&s->holdings,"Holdings CSV"),prices=Input(&s->prices,"Prices CSV");
     // Capture a lightweight screen facade, not a raw pointer to its owner.
     auto self=*this;
@@ -105,14 +107,14 @@ ftxui::Component PortfolioScreen::component(std::function<void()> back) {
     auto load=Button("Load CSV",[self]() mutable{self.stage(PortfolioAction::Load);});
     auto leave=Button("Back",std::move(back));
     auto buttons=Container::Horizontal({add,change,remove,save,load,leave});
-    s->inputs={ticker,quantity,cost,holdings,prices};
-    s->controls={list,ticker,quantity,cost,holdings,prices,add,change,remove,save,load,leave};
-    auto layout=Container::Vertical({list,ticker,quantity,cost,holdings,prices,buttons});
-    auto renderer=Renderer(layout,[s,list,ticker,quantity,cost,holdings,prices,buttons] {
+    s->inputs={ticker,quantity,cost,category,holdings,prices};
+    s->controls={list,ticker,quantity,cost,category,holdings,prices,add,change,remove,save,load,leave};
+    auto layout=Container::Vertical({list,ticker,quantity,cost,category,holdings,prices,buttons});
+    auto renderer=Renderer(layout,[s,list,ticker,quantity,cost,category,holdings,prices,buttons] {
         return vbox({text("Portfolio editor | select holding, edit fields, then action")|bold|color(Color::Cyan),
             list->Render()|vscroll_indicator|frame|size(HEIGHT,LESS_THAN,4)|flex,
             hbox({text("Ticker:   "),ticker->Render()}),hbox({text("Quantity: "),quantity->Render()}),
-            hbox({text("Avg cost: "),cost->Render()}),separator(),
+            hbox({text("Avg cost: "),cost->Render()}),hbox({text("Asset class: "),category->Render()}),separator(),
             hbox({text("Holdings CSV: "),holdings->Render()}),hbox({text("Prices CSV:   "),prices->Render()}),
             buttons->Render(),paragraph(s->feedback)|color(Color::Yellow),
             text("Tab/Shift+Tab focus | Enter action/confirm | Esc cancel/back")})|border;
