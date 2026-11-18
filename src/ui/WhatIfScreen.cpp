@@ -274,7 +274,8 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
             patterns->Render()|xframe,hbox({tickers->Render()|xframe|flex,text(" Preset %: "),rate->Render()|size(WIDTH,EQUAL,12)}),
             details->Render(),body|flex,
             hbox({text("Day "+std::to_string(s->day)+" [ / ]   "),exact->Render()|size(WIDTH,EQUAL,14),
-                text("  [Today]")|reflect(s->homeBox),text("  [Delete]")|reflect(s->deleteBox),text("  [Reset]")|reflect(s->resetBox)}),
+                s->detail==0 ? text("  [Today]")|reflect(s->homeBox) : text(""),
+                text("  [Delete]")|reflect(s->deleteBox),text("  [Reset]")|reflect(s->resetBox)}),
             hbox({leave->Render(),text("   "+s->feedback)}),
             text("Drag price | wheel pan | [ ] day | Enter target | Esc back")})|border|color(Color::RGB(29,53,76))|bgcolor(Color::RGB(245,242,231));
     });
@@ -286,10 +287,21 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
             if(const auto c=s->controls[next].lock()) c->TakeFocus();
             return true;
         }
-        if(s->detail==0 && s->result) {
+        const bool press=event.is_mouse() && event.mouse().motion==Mouse::Pressed && event.mouse().button==Mouse::Left;
+        const bool shortcut=!self.typing();
+        if((press && s->resetBox.Contain(event.mouse().x,event.mouse().y)) || (shortcut && event==Event::Character('r'))) {
+            self.refresh();return true;
+        }
+        if(s->result) {
             const int baseline=static_cast<int>(s->past.size())-1;
             const int maxStart=std::max(0,baseline+30-40);
-            if(event.is_mouse()) {
+            if((press && s->deleteBox.Contain(event.mouse().x,event.mouse().y)) || (shortcut && event==Event::Delete))
+                return self.setTarget(s->day,{});
+            if(shortcut && (event==Event::Character('[') || event==Event::Character(']'))) {
+                s->day=std::clamp(s->day+(event==Event::Character(']') ? 1 : -1),1,30);
+                s->hover=baseline+s->day;s->start=maxStart;return true;
+            }
+            if(s->detail==0 && event.is_mouse()) {
                 const auto m=event.mouse();
                 const bool price=s->priceBox.Contain(m.x,m.y);
                 const bool over=price || s->valueBox.Contain(m.x,m.y);
@@ -297,10 +309,7 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
                     s->start=std::clamp(s->start+(m.button==Mouse::WheelUp ? -5 : 5),0,maxStart);
                     return true;
                 }
-                const bool press=m.motion==Mouse::Pressed && m.button==Mouse::Left;
                 if(press && s->homeBox.Contain(m.x,m.y)) {s->start=maxStart;return true;}
-                if(press && s->deleteBox.Contain(m.x,m.y)) return self.setTarget(s->day,{});
-                if(press && s->resetBox.Contain(m.x,m.y)) {self.refresh();return true;}
                 if(s->dragging && m.motion==Mouse::Released) {s->dragging=false;return true;}
                 if(over || s->dragging) {
                     auto& box=price || s->dragging ? s->priceBox : s->valueBox;
@@ -318,14 +327,8 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
                     return true;
                 }
             }
-            if(!self.typing()) {
-                if(event==Event::Character('[') || event==Event::Character(']')) {
-                    s->day=std::clamp(s->day+(event==Event::Character(']') ? 1 : -1),1,30);
-                    s->hover=baseline+s->day;s->start=maxStart;return true;
-                }
+            if(s->detail==0 && shortcut) {
                 if(event==Event::Home) {s->start=maxStart;return true;}
-                if(event==Event::Delete) return self.setTarget(s->day,{});
-                if(event==Event::Character('r')) {self.refresh();return true;}
                 if(event==Event::PageUp || event==Event::PageDown) {
                     s->start=std::clamp(s->start+(event==Event::PageUp ? -5 : 5),0,maxStart);return true;
                 }

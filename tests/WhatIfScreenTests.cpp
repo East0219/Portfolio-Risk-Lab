@@ -81,6 +81,33 @@ void runWhatIfScreenTests() {
     check(render().find("2024-03-29")!=std::string::npos);
     check(component->OnEvent(Event::Home));check(render().find("2024-02-28")!=std::string::npos);
     component->OnEvent(Event::Tab);component->OnEvent(Event::Return);check(back);
+    for(int detail=1;detail<=3;++detail) {
+        screen.refresh();
+        auto pane=screen.component([]{},[]{return Dimensions{80,24};});
+        pane->TakeFocus();
+        for(int i=0;i<4;++i) pane->OnEvent(Event::Tab);
+        for(int i=0;i<detail;++i) pane->OnEvent(Event::ArrowRight);
+        auto clickLabel=[&](std::string_view label) {
+            auto frame=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(24));
+            Render(frame,pane->Render());
+            for(int y=0;y<24;++y) for(int x=0;x+static_cast<int>(label.size())<=80;++x) {
+                std::size_t i=0;
+                while(i<label.size() && frame.CellAt(x+static_cast<int>(i),y).character==label.substr(i,1)) ++i;
+                if(i==label.size()) {
+                    Mouse mouse;mouse.button=Mouse::Left;mouse.motion=Mouse::Pressed;mouse.x=x;mouse.y=y;
+                    return pane->OnEvent(Event::Mouse("",mouse));
+                }
+            }
+            return false;
+        };
+        check(screen.setTarget(1,9));check(screen.setTarget(2,8));
+        check(pane->OnEvent(Event::Character(']')));
+        check(clickLabel("[Delete]"));checkNear(screen.summary()->after.totalValue,38);
+        check(pane->OnEvent(Event::Character('[')));check(pane->OnEvent(Event::Delete));
+        checkNear(screen.summary()->after.totalValue,40);
+        check(screen.setTarget(1,7));check(clickLabel("[Reset]"));
+        checkNear(screen.summary()->after.totalValue,40);
+    }
     {
         // Two historical observations followed by 30 future days on 78 cells.
         screen.refresh();
