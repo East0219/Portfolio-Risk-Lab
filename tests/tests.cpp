@@ -18,6 +18,7 @@ void runAppControllerTests();
 void runPortfolioScreenTests();
 void runHistoricalScreenTests();
 void runDashboardTests();
+void runWhatIfScreenTests();
 
 namespace {
 int checks = 0;
@@ -128,6 +129,7 @@ int main() {
         runPortfolioScreenTests();
         runHistoricalScreenTests();
         runDashboardTests();
+        runWhatIfScreenTests();
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "Test failure: " << error.what() << '\n';

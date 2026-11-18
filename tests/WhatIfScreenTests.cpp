@@ -1,0 +1,89 @@
+#include "ui/WhatIfScreen.hpp"
+#include "ui/AppTerminal.hpp"
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+namespace {
+int checks=0;
+void check(bool ok) {++checks;if(!ok) throw std::runtime_error("WhatIfScreen check "+std::to_string(checks));}
+void checkNear(double a,double b) {check(std::abs(a-b)<=1e-10*(1+std::abs(b)));}
+}
+void runWhatIfScreenTests() {
+    using namespace risktree;using namespace risktree::ui;using namespace ftxui;
+    AppController app;
+    const Portfolio portfolio{{{"A",2,8},{"B",1,18}}};
+    const std::vector<PriceSeries> prices{
+        PriceSeries{"A",{{"2024-02-27",9},{"2024-02-28",10},{"2024-03-01",999}}},
+        PriceSeries{"B",{{"2024-02-27",19},{"2024-02-28",20}}}};
+    check(app.replaceData(portfolio,prices));
+    WhatIfScreen screen(app);check(screen.result().has_value());
+    checkNear(screen.summary()->before.totalValue,40);checkNear(screen.summary()->after.totalValue,40);
+    check(screen.result()->values().at(0).date=="2024-02-28" && screen.result()->values().at(1).date=="2024-02-29");
+    const ScenarioEngine engine(portfolio,prices);
+    for(const auto preset:{ScenarioPreset::Optimistic,ScenarioPreset::Neutral,ScenarioPreset::Pessimistic})
+        for(const auto pattern:{ScenarioPattern::Trend,ScenarioPattern::CrashRecovery,ScenarioPattern::Oscillating}) {
+            check(screen.setPreset(preset));check(screen.setPattern(pattern));
+            const auto expected=engine.generate(preset,pattern);const auto summary=expected.summary();
+            checkNear(screen.summary()->after.totalValue,summary.after.totalValue);checkNear(screen.summary()->risk.maxDrawdown,summary.risk.maxDrawdown);
+            for(std::size_t d=0;d<=30;++d) checkNear(screen.result()->values().at(d).close,expected.values().at(d).close);
+            const auto& curve=screen.curve();check(curve.size()==32 && !curve[1].future && curve[2].future);
+            check(curve[1].date=="2024-02-28" && curve[2].date=="2024-02-29");
+            for(std::size_t i=1;i<curve.size();++i) check(curve[i-1].date<curve[i].date);
+        }
+    check(screen.setPreset(ScenarioPreset::Neutral));check(screen.setPattern(ScenarioPattern::Trend));
+    check(screen.setChange("A","-20"));check(screen.setChange("B","10"));
+    const auto custom=engine.generate(ScenarioPreset::Custom,ScenarioPattern::Trend,{{"A",-0.2},{"B",0.1}});
+    checkNear(screen.summary()->after.totalValue,38);checkNear(screen.summary()->valueChange,-2);
+    checkNear(screen.summary()->contributions[0].valueChange,-4);checkNear(screen.summary()->contributions[1].valueChange,2);
+    checkNear(screen.summary()->risk.maxDrawdown,custom.summary().risk.maxDrawdown);
+    const auto preserved=*screen.result();
+    check(screen.setPreset(ScenarioPreset::Optimistic));checkNear(preserved.summary().after.totalValue,38);
+    check(screen.setPreset(ScenarioPreset::Neutral));checkNear(screen.summary()->after.totalValue,40);
+    check(app.state().portfolio.at(0).quantity==2 && app.state().history[0].at(1).close==10);
+    for(const auto& bad:{"-100","-101","nan","inf","","1x"," 10"}) {
+        check(!screen.setChange("A",bad));check(!screen.result() && !screen.summary() && screen.curve().empty());
+        check(screen.feedback().find("Error:")!=std::string::npos);
+        check(screen.setChange("A","0"));
+    }
+    check(!screen.setChange("UNKNOWN","10"));check(screen.setPreset(ScenarioPreset::Neutral));
+    bool back=false;auto component=screen.component([&]{back=true;},[]{return Dimensions{80,20};});component->TakeFocus();
+    component->OnEvent(Event::Tab);component->OnEvent(Event::Tab);component->OnEvent(Event::Tab);check(screen.typing());
+    component->OnEvent(Event::End);component->OnEvent(Event::Character('x'));check(!screen.summary());
+    component->OnEvent(Event::Backspace);check(screen.summary().has_value());
+    check(component->OnEvent(Event::Return));check(screen.summary().has_value());
+    component->OnEvent(Event::Tab);check(!screen.typing());
+    const auto render=[&]{auto canvas=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(canvas,component->Render());return canvas.ToString();};
+    const auto overview=render();
+    check(overview.find("NOT A FORECAST")!=std::string::npos && overview.find("Before 40.00 -> After 40.00")!=std::string::npos);
+    check(overview.find("H cyan history")!=std::string::npos && overview.find("Boundary 2024-02-28")!=std::string::npos);
+    check(overview.find("Esc back")!=std::string::npos);
+    component->OnEvent(Event::ArrowRight);check(render().find("contribution")!=std::string::npos);
+    component->OnEvent(Event::ArrowRight);check(component->OnEvent(Event::End));
+    check(render().find("2024-03-29")!=std::string::npos);
+    check(component->OnEvent(Event::Home));check(render().find("2024-02-28")!=std::string::npos);
+    component->OnEvent(Event::Tab);component->OnEvent(Event::Return);check(back);
+    app.selectScreen(3);auto root=makeAppComponent(app,[]{},[]{return Dimensions{80,20};});root->TakeFocus();
+    check(root->OnEvent(Event::Character('e')));
+    auto modal=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(modal,root->Render());
+    check(modal.ToString().find("NOT A FORECAST")!=std::string::npos);
+    check(root->OnEvent(Event::Escape) && app.screen()==AppScreen::WhatIf);
+    check(app.updatePosition("A",{"A",3,8}));screen.refresh();checkNear(screen.summary()->before.totalValue,50);
+    check(app.replaceData(Portfolio{},{}));screen.refresh();check(!screen.result() && !screen.apply());
+    auto empty=screen.component([]{},[]{return Dimensions{80,20};});auto emptyCanvas=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(emptyCanvas,empty->Render());
+    check(emptyCanvas.ToString().find("No valid scenario")!=std::string::npos);
+    Portfolio many;std::vector<PriceSeries> manyPrices;
+    for(int i=0;i<30;++i) {
+        const auto ticker="TICK_"+(i<10 ? std::string("0") : std::string{})+std::to_string(i);
+        many.add({ticker,1,1});manyPrices.emplace_back(ticker,std::vector<PricePoint>{{"2024-01-01",10},{"2024-01-02",11}});
+    }
+    check(app.replaceData(many,manyPrices));screen.refresh();
+    auto large=screen.component([]{},[]{return Dimensions{80,20};});large->TakeFocus();
+    for(int i=0;i<4;++i) large->OnEvent(Event::Tab);
+    large->OnEvent(Event::ArrowRight);check(large->OnEvent(Event::End));
+    auto lastContribution=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(lastContribution,large->Render());
+    check(lastContribution.ToString().find("TICK_29")!=std::string::npos);
+    check(large->OnEvent(Event::Home));
+    auto firstContribution=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(firstContribution,large->Render());
+    check(firstContribution.ToString().find("TICK_00")!=std::string::npos);
+    std::cout<<"WhatIfScreen: "<<checks<<" checks passed.\n";
+}
