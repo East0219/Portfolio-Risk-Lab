@@ -1,3 +1,130 @@
 #include "ui/ScenarioComparisonScreen.hpp"
+#include "ui/Charts.hpp"
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
+#include <limits>
+#include <sstream>
 
-// TODO: Implement ScenarioComparisonScreen after the analysis engine is ready.
+namespace risktree::ui {
+using namespace ftxui;
+namespace {
+std::string amount(double value) {
+    std::ostringstream out;
+    if(std::abs(value)>=1e9) out<<std::scientific;
+    else out<<std::fixed;
+    out<<std::setprecision(2)<<value;
+    return out.str();
+}
+std::string rate(double fraction) {
+    if(std::abs(fraction)>std::numeric_limits<double>::max()/100) return amount(fraction)+"x";
+    return amount(fraction*100)+"%";
+}
+Color seriesColor(const std::string& name) {
+    if(name=="Neutral") return theme::ink;
+    return name=="Optimistic" ? theme::history : theme::future;
+}
+Element metricRow(std::vector<std::string> cells, Color ink,int width) {
+    Elements row;
+    const int column=(width-12)/5;
+    for(std::size_t i=0;i<cells.size();++i)
+        row.push_back(text(std::move(cells[i]))|size(WIDTH,EQUAL,i==0 ? 12 : column));
+    return hbox(std::move(row))|color(ink);
+}
+}
+struct ScenarioComparisonScreen::State {
+    explicit State(const AppController& source):app(source) {}
+    const AppController& app;
+    std::size_t revision=0;
+    int date=0,selected=0,scroll=0;
+    std::optional<ScenarioComparison> comparison;
+    std::vector<std::string> names;
+    std::string error;
+
+    void publish(std::optional<ScenarioComparison> next,int index) {
+        comparison=std::move(next);date=index;scroll=0;error.clear();names.clear();
+        if(comparison) for(const auto& row:comparison->rows) names.push_back(row.name);
+        selected=std::clamp(selected,0,std::max(0,static_cast<int>(names.size())-1));
+    }
+    void moveDate(int delta) {
+        const auto& data=app.state();
+        if(data.valueCurve.empty()) return;
+        const int last=static_cast<int>(data.valueCurve.size())-1;
+        const int next=std::clamp(date+delta,0,last);
+        if(next==date) return;
+        if(next==last) {publish(data.comparison,next);return;}
+        try {
+            const auto& base=data.valueCurve[next].date;
+            std::vector<PriceQuote> quotes;
+            for(const auto& series:data.history) if(data.portfolio.find(series.ticker())) {
+                quotes.push_back({series.ticker(),series.at(series.findDate(base).value()).close});
+            }
+            ScenarioEngine engine(data.portfolio,quotes,base);
+            publish(ScenarioComparator::compare(defaultScenarios(engine)),next);
+        } catch(const std::exception& e) {error=e.what();}
+    }
+};
+ScenarioComparisonScreen::ScenarioComparisonScreen(const AppController& app):state_(std::make_shared<State>(app)) {refresh();}
+void ScenarioComparisonScreen::refresh() {
+    auto& s=*state_;
+    if(s.revision==s.app.state().revision) return;
+    s.publish(s.app.state().comparison,std::max(0,static_cast<int>(s.app.state().valueCurve.size())-1));
+    s.revision=s.app.state().revision;
+}
+Component ScenarioComparisonScreen::component(std::function<Dimensions()> dimensions) {
+    auto s=state_;
+    auto previous=Button("<",[s]{s->moveDate(-1);},ButtonOption::Ascii());
+    auto next=Button(">",[s]{s->moveDate(1);},ButtonOption::Ascii());
+    MenuOption option=MenuOption::Horizontal();
+    option.on_change=[s]{s->scroll=0;};
+    auto scenarios=Menu(&s->names,&s->selected,option);
+    auto controls=Container::Horizontal({previous,next,scenarios});
+    auto rendered=Renderer(controls,[s,previous,next,scenarios,dimensions] {
+        if(!s->comparison) return text("Scenario Comparison | No common portfolio history")|border;
+        const auto& comparison=*s->comparison;
+        const auto& selected=comparison.rows[s->selected];
+        const int width=std::clamp(dimensions().dimx-3,4,240);
+        const int height=std::clamp(dimensions().dimy-15,2,12);
+        const double low=*comparison.graphMin,high=*comparison.graphMax;
+        LineChart chart(width,height);
+        Elements table{metricRow({"Scenario","Final value","Cost P/L","Change","Return","MDD"},theme::ink,width)|bold};
+        for(const auto& row:comparison.rows) {
+            const auto& m=row.summary;
+            auto ink=seriesColor(row.name);
+            table.push_back(metricRow({row.name,amount(m.after.totalValue),amount(m.after.profitLoss),
+                amount(m.valueChange),rate(m.returnRate),rate(m.risk.maxDrawdown)},ink,width));
+            int lastX=0,lastY=0;
+            for(std::size_t i=0;i<row.curve.size();++i) {
+                const int x=static_cast<int>(std::lround(double(i)*(width-1)/(row.curve.size()-1)));
+                const double ratio=high>low ? (row.curve[i].close-low)/(high-low) : 0.5;
+                const int y=static_cast<int>(std::lround((1-ratio)*(height-1)));
+                if(i) chart.line(lastX,lastY,x,y,ink);
+                lastX=x;lastY=y;
+            }
+        }
+        Elements items;
+        for(std::size_t i=0;i<selected.summary.contributions.size();++i) {
+            const auto& c=selected.summary.contributions[i];
+            auto item=text(c.ticker+"    "+amount(c.valueChange)+"    "+rate(c.returnContribution));
+            items.push_back(static_cast<int>(i)==s->scroll ? item|focus : item);
+        }
+        return vbox({text("Scenario Comparison  |  30-day assumptions")|bold,
+            hbox({text("Base "),previous->Render(),text(" "+comparison.dates.front()+" "),next->Render(),
+                text(s->app.state().exampleData ? "   Synthetic example" : "   User CSV")}),
+            vbox(std::move(table)),chart.render(),
+            text("Value in portfolio currency   "+amount(low)+" .. "+amount(high)+"   |   End "+comparison.dates.back()),
+            hbox({text("Contributions   "),scenarios->Render()}),
+            vbox(std::move(items))|vscroll_indicator|yframe|flex,
+            text(s->error.empty() ? "Tab: date / scenario   |   PgUp/PgDn: contributions" : s->error)})|bgcolor(theme::card)|border;
+    });
+    return CatchEvent(rendered,[s](Event event) {
+        if(!s->comparison) return false;
+        if(event!=Event::PageDown && event!=Event::PageUp && event!=Event::Home && event!=Event::End) return false;
+        int last=static_cast<int>(s->comparison->rows[s->selected].summary.contributions.size())-1;
+        if(event==Event::Home) s->scroll=0;
+        else if(event==Event::End) s->scroll=last;
+        else s->scroll=std::clamp(s->scroll+(event==Event::PageDown ? 3 : -3),0,last);
+        return true;
+    });
+}
+}

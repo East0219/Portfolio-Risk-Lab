@@ -5,6 +5,12 @@
 #include <utility>
 
 namespace risktree {
+std::vector<NamedScenario> defaultScenarios(const ScenarioEngine& engine) {
+    return {{"Optimistic",engine.generate(ScenarioPreset::Optimistic)},
+        {"Neutral",engine.generate(ScenarioPreset::Neutral)},
+        {"Pessimistic",engine.generate(ScenarioPreset::Pessimistic)}};
+}
+
 namespace {
 void sameBaseline(const PortfolioValuation& reference, const PortfolioValuation& candidate) {
     if (reference.positions.size() != candidate.positions.size())

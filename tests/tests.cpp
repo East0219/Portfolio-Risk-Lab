@@ -19,6 +19,7 @@ void runPortfolioScreenTests();
 void runHistoricalScreenTests();
 void runDashboardTests();
 void runWhatIfScreenTests();
+void runComparisonScreenTests();
 
 namespace {
 int checks = 0;
@@ -130,6 +131,7 @@ int main() {
         runHistoricalScreenTests();
         runDashboardTests();
         runWhatIfScreenTests();
+        runComparisonScreenTests();
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "Test failure: " << error.what() << '\n';

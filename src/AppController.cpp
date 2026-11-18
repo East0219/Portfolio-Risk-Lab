@@ -38,9 +38,7 @@ bool AppController::replaceData(Portfolio portfolio,std::vector<PriceSeries> his
                         quotes.push_back({position.ticker,series.at(*series.findDate(next.historical->endDate)).close});
             next.currentValuation=next.portfolio.evaluate(quotes);
             ScenarioEngine engine(next.portfolio,next.history);
-            next.scenarios.push_back({"Optimistic",engine.generate(ScenarioPreset::Optimistic)});
-            next.scenarios.push_back({"Neutral",engine.generate(ScenarioPreset::Neutral)});
-            next.scenarios.push_back({"Pessimistic",engine.generate(ScenarioPreset::Pessimistic)});
+            next.scenarios=defaultScenarios(engine);
             next.comparison=ScenarioComparator::compare(next.scenarios);
         }
         next.revision=state_.revision+1;
