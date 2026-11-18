@@ -15,6 +15,8 @@ public:
     bool setChange(std::string_view ticker,std::string percent);
     void selectTicker(std::size_t index);
     bool apply();
+    bool setTarget(int day,std::optional<double> price);
+    ftxui::Element timeline(int width,int rows) const;
     [[nodiscard]] bool typing() const;
     [[nodiscard]] const std::string& feedback() const;
     [[nodiscard]] const std::optional<ScenarioResult>& result() const;
