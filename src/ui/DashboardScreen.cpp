@@ -30,7 +30,7 @@ ftxui::Element DashboardScreen::render(int width, bool byClass) const {
     Elements content{text("Dashboard")|bold|color(Color::RGB(42,76,105)),
         paragraph(state.exampleData ? "SYNTHETIC EXAMPLE DATA - not real market prices" : "User CSV data - supplied offline")};
     if(!state.currentValuation || !state.historical || state.valueCurve.empty()) {
-        content.push_back(paragraph("No holdings / no analysis available. Use Portfolio (2), e to add holdings or load CSV."));
+        content.push_back(paragraph("No holdings / no analysis available. Use Portfolio (2) to add holdings or load CSV."));
         return vbox(std::move(content));
     }
     const auto& valuation=*state.currentValuation;const auto& history=*state.historical;

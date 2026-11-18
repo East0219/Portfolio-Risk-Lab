@@ -43,6 +43,7 @@ bool AppController::replaceData(Portfolio portfolio,std::vector<PriceSeries> his
             next.scenarios.push_back({"Pessimistic",engine.generate(ScenarioPreset::Pessimistic)});
             next.comparison=ScenarioComparator::compare(next.scenarios);
         }
+        next.revision=state_.revision+1;
         state_=std::move(next);feedback_=example ? "Loaded synthetic example data" : "CSV data loaded";return true;
     } catch(const std::exception& error) { feedback_="Error: "+std::string(error.what());return false; }
 }
@@ -99,10 +100,9 @@ AppView AppController::view() const {
             "CSV fields accept paths. Load validates both files before replacing state.",
             "Demo restores synthetic data. Resize redraws automatically; small terminals show a notice.",
             "What-if assumptions only, not forecasts. Fixed holdings; no fees/taxes/dividends.",
-            "Portfolio: e opens editor; select holding, edit fields, action, then confirm.",
-            "Historical Analysis: e opens date inputs and the MDD chart.",
-            "What-if Simulator: e opens assumptions, future paths and contribution details.",
-            "More detailed screen controls/charts remain in other UI issues."});return v;
+            "2 opens the portfolio editor; select holding, edit fields, action, then confirm.",
+            "3 opens date inputs and the MDD chart.",
+            "4 opens assumptions, future paths and contribution details."});return v;
     }
     if(!state_.historical) { v.lines.push_back("No holdings / no analysis available");return v; }
     const auto& h=*state_.historical;
@@ -111,19 +111,19 @@ AppView AppController::view() const {
         v.lines.push_back("Portfolio value: "+number(h.endValue)+" | Period return: "+number(h.returnRate*100)+"%");
         v.lines.push_back("MDD: "+number(h.risk.maxDrawdown*100)+"% | "+h.drawdownPeakDate+" -> "+h.drawdownTroughDate);
         if(screen_==AppScreen::Historical) {
-            v.lines.push_back("Press e to select dates and view the MDD chart");
+            v.lines.push_back("Select dates and view the MDD chart");
             v.lines.push_back(h.drawdownDescription);
         }
     }
     if(screen_==AppScreen::Portfolio) {
-        v.lines.push_back("Press e to edit holdings and save/load CSV files");
+        v.lines.push_back("Edit holdings and save/load CSV files");
         for(const auto& p:state_.portfolio.positions()) v.lines.push_back(p.ticker+" | quantity "+number(p.quantity)+" | average cost "+number(p.averageCost));
     }
-    if(screen_==AppScreen::WhatIf) v.lines.push_back("Press e to change assumptions and view future paths");
+    if(screen_==AppScreen::WhatIf) v.lines.push_back("Change assumptions and view future paths");
     if(screen_==AppScreen::WhatIf || screen_==AppScreen::Comparison)
         for(const auto& row:state_.comparison->rows) v.lines.push_back(row.name+" | final "+number(row.summary.after.totalValue)+
             " | change "+number(row.summary.returnRate*100)+"% | MDD "+number(row.summary.risk.maxDrawdown*100)+"%");
-    v.lines.push_back("More detailed screen controls/charts remain in other UI issues.");return v;
+    return v;
 }
 int AppController::run(int argc,char* argv[]) {
     try {

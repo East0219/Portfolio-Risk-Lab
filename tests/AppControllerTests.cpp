@@ -34,7 +34,7 @@ void runAppControllerTests() {
         check(static_cast<int>(app.screen())==key-'1');
     }
     check(component->OnEvent(Event::Escape) && app.screen()==AppScreen::Dashboard);
-    check(component->OnEvent(Event::ArrowDown) && app.screen()==AppScreen::Portfolio);
+    check(component->OnEvent(Event::ArrowRight) && app.screen()==AppScreen::Portfolio);
     check(!component->OnEvent(Event::Character('7')));
     check(component->OnEvent(Event::Character('h')) && app.screen()==AppScreen::Help);
     check(component->OnEvent(Event::Character('?')));
@@ -63,7 +63,7 @@ void runAppControllerTests() {
     }
     check(app.replaceData(manyHoldings,manyPrices));
     check(!app.loadData("missing.csv","missing.csv"));
-    app.selectScreen(1);
+    app.selectScreen(0);
     Dimensions testSize{80,20};
     auto scrollable=ui::makeAppComponent(app,[]{},[&]{return testSize;});
     scrollable->TakeFocus();
@@ -72,11 +72,11 @@ void runAppControllerTests() {
         Render(canvas,scrollable->Render());return canvas.ToString();
     };
     const auto top=draw();
-    check(top.find("HOLDING_00")!=std::string::npos && top.find("HOLDING_29")==std::string::npos);
+    check(top.find("Dashboard")!=std::string::npos && top.find("HOLDING_29")==std::string::npos);
     std::string visited=top;
     for(int i=0;i<40;++i) {
         check(scrollable->OnEvent(Event::PageDown));visited+=draw();
-        check(app.screen()==AppScreen::Portfolio);
+        check(app.screen()==AppScreen::Dashboard);
     }
     for(int i=0;i<30;++i) {
         const auto ticker="HOLDING_"+(i<10 ? std::string("0") : std::string{})+std::to_string(i);
@@ -90,12 +90,12 @@ void runAppControllerTests() {
     check(scrollable->OnEvent(Event::Home));check(draw()==top);
     // Input cursor Home/End must not scroll the content pane.
     scrollable->OnEvent(Event::Tab);scrollable->OnEvent(Event::End);
-    check(draw().find("HOLDING_00")!=std::string::npos);
-    scrollable->OnEvent(Event::Escape);scrollable->OnEvent(Event::Character('2'));
-    check(draw().find("HOLDING_00")!=std::string::npos);
+    check(draw().find("Dashboard")!=std::string::npos);
+    scrollable->OnEvent(Event::Escape);scrollable->OnEvent(Event::Character('1'));
+    check(draw().find("Dashboard")!=std::string::npos);
     scrollable->OnEvent(Event::End);(void)draw();
     testSize={100,30};check(draw().find("Error:")!=std::string::npos);
-    scrollable->OnEvent(Event::Home);check(draw().find("HOLDING_00")!=std::string::npos);
+    scrollable->OnEvent(Event::Home);check(draw().find("Dashboard")!=std::string::npos);
     char name[]="risktree", help[]="--help", demo[]="--demo", unknown[]="--unknown";
     char* args[]={name,help};check(app.run(2,args)==0);
     args[1]=demo;check(app.run(2,args)==0);

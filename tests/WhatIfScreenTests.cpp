@@ -134,10 +134,9 @@ void runWhatIfScreenTests() {
         check(screen.setTarget(10,dragged));checkNear(screen.summary()->after.totalValue,mouseValue);
     }
     app.selectScreen(3);auto root=makeAppComponent(app,[]{},[]{return Dimensions{80,20};});root->TakeFocus();
-    check(root->OnEvent(Event::Character('e')));
     auto modal=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(modal,root->Render());
     check(modal.ToString().find("NOT A FORECAST")!=std::string::npos);
-    check(root->OnEvent(Event::Escape) && app.screen()==AppScreen::WhatIf);
+    check(root->OnEvent(Event::Escape) && app.screen()==AppScreen::Dashboard);
     check(app.updatePosition("A",{"A",3,8}));screen.refresh();checkNear(screen.summary()->before.totalValue,50);
     check(app.replaceData(Portfolio{},{}));screen.refresh();check(!screen.result() && !screen.apply());
     auto empty=screen.component([]{},[]{return Dimensions{80,20};});auto emptyCanvas=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(emptyCanvas,empty->Render());
