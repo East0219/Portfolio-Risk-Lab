@@ -2,6 +2,7 @@
 #include "ui/AppTerminal.hpp"
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 namespace {
 int checks=0;
@@ -36,6 +37,24 @@ void runWhatIfScreenTests() {
     checkNear(screen.summary()->after.totalValue,38);checkNear(screen.summary()->valueChange,-2);
     checkNear(screen.summary()->contributions[0].valueChange,-4);checkNear(screen.summary()->contributions[1].valueChange,2);
     checkNear(screen.summary()->risk.maxDrawdown,custom.summary().risk.maxDrawdown);
+    check(screen.setPreset(ScenarioPreset::Neutral));
+    check(screen.setTarget(10,8.0));
+    checkNear(screen.result()->prices()[0].at(5).close,9);
+    checkNear(screen.result()->prices()[0].at(25).close,8);
+    check(screen.setTarget(30,10));
+    checkNear(screen.result()->prices()[0].at(20).close,9);
+    checkNear(screen.summary()->risk.maxDrawdown,0.1);
+    checkNear(screen.summary()->after.totalValue,40);
+    check(!screen.setTarget(30,std::numeric_limits<double>::max()));
+    checkNear(screen.summary()->after.totalValue,40);
+    screen.selectTicker(1);
+    check(screen.setTarget(20,21));
+    checkNear(screen.result()->prices()[0].at(10).close,8);
+    screen.selectTicker(0);
+    check(screen.setTarget(10,{}));
+    checkNear(screen.result()->prices()[0].at(10).close,10);
+    checkNear(screen.result()->prices()[1].at(20).close,21);
+    check(screen.setChange("A","-20"));check(screen.setChange("B","10"));
     const auto preserved=*screen.result();
     check(screen.setPreset(ScenarioPreset::Optimistic));checkNear(preserved.summary().after.totalValue,38);
     check(screen.setPreset(ScenarioPreset::Neutral));checkNear(screen.summary()->after.totalValue,40);
@@ -55,13 +74,65 @@ void runWhatIfScreenTests() {
     const auto render=[&]{auto canvas=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(canvas,component->Render());return canvas.ToString();};
     const auto overview=render();
     check(overview.find("NOT A FORECAST")!=std::string::npos && overview.find("Before 40.00 -> After 40.00")!=std::string::npos);
-    check(overview.find("H cyan history")!=std::string::npos && overview.find("Boundary 2024-02-28")!=std::string::npos);
+    check(overview.find("assumed future")!=std::string::npos && overview.find("Boundary 2024-02-28")!=std::string::npos);
     check(overview.find("Esc back")!=std::string::npos);
     component->OnEvent(Event::ArrowRight);check(render().find("contribution")!=std::string::npos);
     component->OnEvent(Event::ArrowRight);check(component->OnEvent(Event::End));
     check(render().find("2024-03-29")!=std::string::npos);
     check(component->OnEvent(Event::Home));check(render().find("2024-02-28")!=std::string::npos);
     component->OnEvent(Event::Tab);component->OnEvent(Event::Return);check(back);
+    for(int detail=1;detail<=3;++detail) {
+        screen.refresh();
+        auto pane=screen.component([]{},[]{return Dimensions{80,24};});
+        pane->TakeFocus();
+        for(int i=0;i<4;++i) pane->OnEvent(Event::Tab);
+        for(int i=0;i<detail;++i) pane->OnEvent(Event::ArrowRight);
+        auto clickLabel=[&](std::string_view label) {
+            auto frame=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(24));
+            Render(frame,pane->Render());
+            for(int y=0;y<24;++y) for(int x=0;x+static_cast<int>(label.size())<=80;++x) {
+                std::size_t i=0;
+                while(i<label.size() && frame.CellAt(x+static_cast<int>(i),y).character==label.substr(i,1)) ++i;
+                if(i==label.size()) {
+                    Mouse mouse;mouse.button=Mouse::Left;mouse.motion=Mouse::Pressed;mouse.x=x;mouse.y=y;
+                    return pane->OnEvent(Event::Mouse("",mouse));
+                }
+            }
+            return false;
+        };
+        check(screen.setTarget(1,9));check(screen.setTarget(2,8));
+        check(pane->OnEvent(Event::Character(']')));
+        check(clickLabel("[Delete]"));checkNear(screen.summary()->after.totalValue,38);
+        check(pane->OnEvent(Event::Character('[')));check(pane->OnEvent(Event::Delete));
+        checkNear(screen.summary()->after.totalValue,40);
+        check(screen.setTarget(1,7));check(clickLabel("[Reset]"));
+        checkNear(screen.summary()->after.totalValue,40);
+    }
+    {
+        // Two historical observations followed by 30 future days on 78 cells.
+        screen.refresh();
+        auto chart=screen.component([]{},[]{return Dimensions{80,24};});
+        auto frame=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(24));
+        Render(frame,chart->Render());
+        int top=0;
+        for(int y=0;y<24;++y) {
+            std::string line;
+            for(int x=0;x<80;++x) line+=frame.CellAt(x,y).character;
+            if(line.find("assumed future")!=std::string::npos) top=y+1;
+        }
+        check(top>0);
+        auto mouse=[&](Mouse::Motion motion,int y) {
+            Mouse event;event.button=Mouse::Left;event.motion=motion;event.x=28;event.y=y;
+            return chart->OnEvent(Event::Mouse("",event));
+        };
+        check(mouse(Mouse::Pressed,top+2));check(mouse(Mouse::Moved,top+4));
+        check(mouse(Mouse::Released,top+4));
+        const double dragged=screen.result()->prices()[0].at(10).close;
+        check(dragged<10);checkNear(screen.summary()->after.totalValue,2*dragged+20);
+        const auto mouseValue=screen.summary()->after.totalValue;
+        check(screen.setPreset(ScenarioPreset::Neutral));
+        check(screen.setTarget(10,dragged));checkNear(screen.summary()->after.totalValue,mouseValue);
+    }
     app.selectScreen(3);auto root=makeAppComponent(app,[]{},[]{return Dimensions{80,20};});root->TakeFocus();
     check(root->OnEvent(Event::Character('e')));
     auto modal=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(modal,root->Render());

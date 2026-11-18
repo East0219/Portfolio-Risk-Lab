@@ -72,6 +72,27 @@ void ScenarioResult::editPoint(std::string_view ticker,std::size_t day,double pr
     values_.updateClose(day,total);
     prices_[index].updateClose(day,price);
 }
+void ScenarioResult::replacePath(std::string_view ticker, const PriceTargets& targets) {
+    if (targets[0]) throw std::invalid_argument("Baseline is fixed");
+    auto changed = prices_;
+    auto& series = changed[tickerIndex(ticker)];
+    std::size_t start = 0;
+    double price = series.at(0).close;
+    for (std::size_t end = 1; end < targets.size(); ++end) {
+        if (!targets[end]) continue;
+        priceCheck(*targets[end]);
+        for (auto day = start + 1; day <= end; ++day) {
+            const double t = double(day-start) / double(end-start);
+            series.updateClose(day, std::lerp(price, *targets[end], t));
+        }
+        price = *targets[end];
+        start = end;
+    }
+    for (auto day = start+1; day < targets.size(); ++day) series.updateClose(day, price);
+    ScenarioResult next(portfolio_,std::move(changed));
+    (void)next.summary();
+    *this = std::move(next);
+}
 void ScenarioResult::applyShock(std::string_view ticker,std::size_t day,double rate) {
     dayCheck(day); rateCheck(rate);
     const auto index=tickerIndex(ticker);
