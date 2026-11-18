@@ -1,4 +1,5 @@
-﻿#include "ui/HistoricalAnalysisScreen.hpp"
+#include "ui/Charts.hpp"
+#include "ui/HistoricalAnalysisScreen.hpp"
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
@@ -69,34 +70,34 @@ std::vector<HistoricalPlotPoint> HistoricalAnalysisScreen::plot(int width,int he
 }
 ftxui::Element HistoricalAnalysisScreen::render(int width,int height) const {
     using namespace ftxui;
-    if(!analysis()) return paragraph(feedback())|color(Color::Yellow);
+    if(!analysis()) return paragraph(feedback())|color(theme::warning);
     const auto& r=*analysis();
     const int columns=std::clamp(width-4,4,240),rows=std::clamp(height-16,3,10);
-    const auto projected=plot(columns*2,rows*4);
-    Canvas chart(columns*2,rows*4);
+    const auto projected=plot(columns,rows);
+    LineChart chart(columns,rows);
     for(std::size_t i=0;i<projected.size();++i) {
         const auto& p=projected[i];
-        chart.DrawPoint(p.x,p.y,true,Color::Cyan);
+        if(projected.size()==1) chart.mark(p.x,p.y,"─",theme::history);
         if(i) {
             const auto& previous=projected[i-1];
-            chart.DrawPointLine(previous.x,previous.y,p.x,p.y,
-                p.drawdown && previous.drawdown ? Color::Red : Color::Cyan);
+            chart.line(previous.x,previous.y,p.x,p.y,
+                p.drawdown && previous.drawdown ? theme::loss : theme::history);
         }
     }
     std::string markers(static_cast<std::size_t>(columns),' ');
     for(const auto& p:projected) if(p.peak || p.trough) {
-        chart.DrawPointCircle(p.x,p.y,1,p.peak ? Color::Yellow : Color::Magenta);
-        auto& mark=markers[static_cast<std::size_t>(p.x/2)];
+        chart.mark(p.x,p.y,p.peak ? "P" : "T",theme::loss);
+        auto& mark=markers[static_cast<std::size_t>(p.x)];
         mark=mark!=' ' ? '*' : p.peak ? 'P' : 'T';
     }
     return vbox({
         text("Actual: "+r.startDate+" -> "+r.endDate),
         text("Value "+number(r.startValue)+" -> "+number(r.endValue)+" | Return "+number(r.returnRate*100)+"%")|
-            color(r.returnRate<0 ? Color::Red : Color::Green),
+            color(r.returnRate<0 ? theme::loss : theme::gain),
         text("Max "+number(r.risk.maxPrice)+" @ "+r.maxDate+" | Min "+number(r.risk.minPrice)+" @ "+r.minDate),
         text("MDD "+number(r.risk.maxDrawdown*100)+"% | "+r.drawdownPeakDate+" -> "+r.drawdownTroughDate),
         text("Chart scale: "+number(r.risk.minPrice)+" .. "+number(r.risk.maxPrice)),
-        canvas(chart),text(markers),
+        chart.render(),text(markers),
         text(r.risk.maxDrawdown>0 ? "Red: MDD path | P peak, T trough (* same column)" : "No drawdown; no peak/trough markers")});
 }
 ftxui::Component HistoricalAnalysisScreen::component(std::function<void()> back,
@@ -117,7 +118,7 @@ ftxui::Component HistoricalAnalysisScreen::component(std::function<void()> back,
         const auto size=dimensions();
         return vbox({text(s->example ? "Historical Analysis | SYNTHETIC EXAMPLE" : "Historical Analysis | user CSV")|bold,
             hbox({text("Start "),first->Render(),text(" End "),last->Render()}),buttons->Render(),
-            self.render(size.dimx,size.dimy),paragraph(s->feedback)|color(Color::Yellow),
+            self.render(size.dimx,size.dimy),paragraph(s->feedback)|color(theme::warning),
             text("Dates update on edit | Tab focus | Enter Apply | Esc/Back return")})|border;
     });
     return CatchEvent(renderer,[s](Event event) {
