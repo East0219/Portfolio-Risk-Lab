@@ -8,7 +8,7 @@ namespace risktree::ui {
 class DashboardScreen {
 public:
     explicit DashboardScreen(const AppController& app):app_(app) {}
-    [[nodiscard]] ftxui::Element render(int width) const;
+    [[nodiscard]] ftxui::Element render(int width, bool byClass = false) const;
 private:
     const AppController& app_;
 };
