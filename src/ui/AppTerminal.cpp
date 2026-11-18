@@ -2,6 +2,7 @@
 #include "ui/DashboardScreen.hpp"
 #include "ui/PortfolioScreen.hpp"
 #include "ui/HistoricalAnalysisScreen.hpp"
+#include "ui/WhatIfScreen.hpp"
 #include <memory>
 #include <algorithm>
 namespace risktree::ui {
@@ -57,12 +58,15 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
     auto editorComponent=editor.component([fields,menu]{fields->editorOpen=0;fields->viewport.position=0;menu->TakeFocus();});
     HistoricalAnalysisScreen historical(controller);
     auto historicalComponent=historical.component([fields,menu]{fields->editorOpen=0;fields->viewport.position=0;menu->TakeFocus();},dimensions);
-    auto pages=Container::Tab({layout,editorComponent,historicalComponent},&fields->editorOpen);
-    auto renderer=Renderer(pages,[&,fields,menu,holdingInput,priceInput,buttons,dimensions,editorComponent,historicalComponent]{
+    WhatIfScreen whatIf(controller);
+    auto whatIfComponent=whatIf.component([fields,menu]{fields->editorOpen=0;fields->viewport.position=0;menu->TakeFocus();},dimensions);
+    auto pages=Container::Tab({layout,editorComponent,historicalComponent,whatIfComponent},&fields->editorOpen);
+    auto renderer=Renderer(pages,[&,fields,menu,holdingInput,priceInput,buttons,dimensions,editorComponent,historicalComponent,whatIfComponent]{
         const auto terminalSize=dimensions();
         if(terminalSize.dimx<64 || terminalSize.dimy<20) return renderAppView(controller,terminalSize.dimx,terminalSize.dimy);
         if(fields->editorOpen==1) return editorComponent->Render();
         if(fields->editorOpen==2) return historicalComponent->Render();
+        if(fields->editorOpen==3) return whatIfComponent->Render();
         return vbox({text("RiskTree | What-if Portfolio Risk Analyzer")|bold|color(Color::Cyan),
             separator(),hbox({menu->Render()|size(WIDTH,EQUAL,27),separator(),
                 renderAppView(controller,terminalSize.dimx,terminalSize.dimy,&fields->viewport)})|flex,
@@ -70,7 +74,12 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
             hbox({text("Prices:   "),priceInput->Render()}),buttons->Render(),
             text("PgUp/PgDn Home/End scroll | 1-6 screens | e edit | Tab focus | q exit")})|border;
     });
-    return CatchEvent(renderer,[&,fields,holdingInput,priceInput,menu,load,demo,exit,onExit,editor,editorComponent,historical,historicalComponent](Event event) mutable {
+    return CatchEvent(renderer,[&,fields,holdingInput,priceInput,menu,load,demo,exit,onExit,editor,editorComponent,historical,historicalComponent,whatIf,whatIfComponent](Event event) mutable {
+        if(fields->editorOpen==3) {
+            if(event==Event::Escape) {fields->editorOpen=0;fields->viewport.position=0;menu->TakeFocus();return true;}
+            if(event==Event::Character('q') && !whatIf.typing()) {onExit();return true;}
+            return false;
+        }
         if(fields->editorOpen==2) {
             if(event==Event::Escape) {fields->editorOpen=0;fields->viewport.position=0;menu->TakeFocus();return true;}
             if(event==Event::Character('q') && !historical.typing()) {onExit();return true;}
@@ -96,6 +105,9 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
             controls[next]->TakeFocus();return true;
         }
         if(typing) return false;
+        if(event==Event::Character('e') && controller.screen()==AppScreen::WhatIf) {
+            whatIf.refresh();fields->editorOpen=3;whatIfComponent->TakeFocus();return true;
+        }
         if(event==Event::Character('e') && controller.screen()==AppScreen::Historical) {
             historical.refresh();fields->editorOpen=2;historicalComponent->TakeFocus();return true;
         }

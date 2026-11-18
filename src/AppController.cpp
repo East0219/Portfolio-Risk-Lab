@@ -101,6 +101,7 @@ AppView AppController::view() const {
             "What-if assumptions only, not forecasts. Fixed holdings; no fees/taxes/dividends.",
             "Portfolio: e opens editor; select holding, edit fields, action, then confirm.",
             "Historical Analysis: e opens date inputs and the MDD chart.",
+            "What-if Simulator: e opens assumptions, future paths and contribution details.",
             "More detailed screen controls/charts remain in other UI issues."});return v;
     }
     if(!state_.historical) { v.lines.push_back("No holdings / no analysis available");return v; }
@@ -118,6 +119,7 @@ AppView AppController::view() const {
         v.lines.push_back("Press e to edit holdings and save/load CSV files");
         for(const auto& p:state_.portfolio.positions()) v.lines.push_back(p.ticker+" | quantity "+number(p.quantity)+" | average cost "+number(p.averageCost));
     }
+    if(screen_==AppScreen::WhatIf) v.lines.push_back("Press e to change assumptions and view future paths");
     if(screen_==AppScreen::WhatIf || screen_==AppScreen::Comparison)
         for(const auto& row:state_.comparison->rows) v.lines.push_back(row.name+" | final "+number(row.summary.after.totalValue)+
             " | change "+number(row.summary.returnRate*100)+"% | MDD "+number(row.summary.risk.maxDrawdown*100)+"%");
