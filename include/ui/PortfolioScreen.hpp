@@ -1,11 +1,11 @@
-﻿#pragma once
+#pragma once
 #include "AppController.hpp"
 #include "ftxui.hpp"
 #include <functional>
 #include <memory>
 namespace risktree::ui {
-struct PortfolioForm { std::string ticker,quantity,averageCost,assetClass{}; };
-enum class PortfolioAction { Add, Change, Delete, Save, Load };
+struct PortfolioForm { std::string ticker,quantity,averageCost,assetClass{},date{},close{}; };
+enum class PortfolioAction { Add, Change, Delete, Save, Load, New, SetPrice, DeletePrice };
 // UI input/confirmation only; Portfolio and AppController own financial logic.
 class PortfolioScreen {
 public:
