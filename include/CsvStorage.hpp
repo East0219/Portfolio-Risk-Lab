@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "Portfolio.hpp"
 #include <filesystem>
 #include <iosfwd>
@@ -14,6 +14,7 @@ public:
 // Strict documented schemas; loaders return new objects, preserving caller state.
 class CsvStorage {
 public:
+    static std::vector<std::string> parseRow(const std::string& line);
     static Portfolio readPortfolio(std::istream&, const std::string& source = "<stream>");
     static std::vector<PriceSeries> readPrices(std::istream&, const std::string& source = "<stream>");
     static void writePortfolio(std::ostream&, const Portfolio&);

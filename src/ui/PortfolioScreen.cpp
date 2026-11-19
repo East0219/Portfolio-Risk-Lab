@@ -1,4 +1,5 @@
 #include "Language.hpp"
+#include "ui/ImportScreen.hpp"
 #include "ui/Charts.hpp"
 #include "ui/PortfolioScreen.hpp"
 #include <charconv>
@@ -142,9 +143,10 @@ ftxui::Component PortfolioScreen::component(std::function<void()> back) {
     auto newBook=Button(&tr("New portfolio"),[self]() mutable{self.stage(PortfolioAction::New);},ButtonOption::Ascii());
     auto leave=Button(&tr("Back"),std::move(back));
     auto buttons=Container::Horizontal({add,change,remove,save,load,leave});
-    auto tools=Container::Horizontal({pricePage,newBook});
+    auto import=Button(&tr("Import table"),[s]{s->page=2;},ButtonOption::Ascii());
+    auto tools=Container::Horizontal({pricePage,newBook,import});
     s->inputs={ticker,quantity,cost,category,holdings,prices,date,close};
-    s->controls={list,ticker,quantity,cost,category,date,close,holdings,prices,pricePage,newBook,add,change,remove,save,load,leave};
+    s->controls={list,ticker,quantity,cost,category,date,close,holdings,prices,pricePage,newBook,import,add,change,remove,save,load,leave};
     auto layout=Container::Vertical({list,ticker,quantity,cost,category,date,close,holdings,prices,tools,buttons});
     auto renderer=Renderer(layout,[s,list,ticker,quantity,cost,category,date,close,holdings,prices,tools,buttons] {
         return vbox({text(tr("Portfolio editor | select holding, edit fields, then action"))|bold|color(theme::history),
@@ -168,7 +170,8 @@ ftxui::Component PortfolioScreen::component(std::function<void()> back) {
             hbox({text(tr("Date")),text("  "),editDay->Render(),text("   "+tr("Close")+"  "),editClose->Render()}),
             priceButtons->Render(),paragraph(localizedStatus(s->feedback))})|border;
     });
-    auto pages=Container::Tab({renderer,history},&s->page);
+    auto importer=importScreen(s->app,[s]{s->page=0;s->refresh();},s->inputs);
+    auto pages=Container::Tab({renderer,history,importer},&s->page);
     return CatchEvent(pages,[s,self](Event event) mutable {
         if(self.pending()) {
             if(event==Event::Return) {self.confirm();return true;}
