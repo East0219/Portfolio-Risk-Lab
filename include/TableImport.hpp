@@ -11,6 +11,7 @@ using ColumnMap = std::array<int, fieldCount>; // -1 for an unassigned column
 enum class ImportKind { Holdings, History };
 struct ImportedData { Portfolio portfolio; std::vector<PriceSeries> history; };
 std::vector<ImportTable> openTables(const std::filesystem::path& path);
+std::vector<ImportTable> openWorkbook(const std::filesystem::path& path);
 ColumnMap matchHeaders(const TableRow& header);
 ImportedData previewTable(const ImportTable&, std::size_t header, const ColumnMap&, ImportKind,
     const std::string& snapshot, const Portfolio&, const std::vector<PriceSeries>&,
