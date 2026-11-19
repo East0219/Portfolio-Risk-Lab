@@ -1,3 +1,4 @@
+#include "ui/TranslatedMenu.hpp"
 #include "ui/Charts.hpp"
 #include "ui/WhatIfScreen.hpp"
 #include <algorithm>
@@ -22,7 +23,7 @@ double percent(const std::string& text) {
     return value/100;
 }
 std::string rateLabel(double rate) {
-    if(std::abs(rate)>std::numeric_limits<double>::max()/100) return number(rate)+" (fraction)";
+    if(std::abs(rate)>std::numeric_limits<double>::max()/100) return number(rate)+tr(" (fraction)");
     const double value=rate*100;
     std::ostringstream out;out.imbue(std::locale::classic());out<<std::setprecision(4)<<value<<'%';return out.str();
 }
@@ -141,7 +142,7 @@ const std::optional<ScenarioSummary>& WhatIfScreen::summary() const {return impl
 const std::vector<WhatIfCurvePoint>& WhatIfScreen::curve() const {return impl_->curve;}
 ftxui::Element WhatIfScreen::renderOverview(int width) const {
     using namespace ftxui;const auto& s=*impl_;
-    if(!s.summary) return paragraph("No valid scenario. "+s.feedback)|color(theme::warning);
+    if(!s.summary) return paragraph(tr("No valid scenario. ")+localizedStatus(s.feedback))|color(theme::warning);
     const auto& r=*s.summary;
     const int columns=std::clamp(width-4,4,200),height=3;
     LineChart chart(columns,height);
@@ -159,17 +160,17 @@ ftxui::Element WhatIfScreen::renderOverview(int width) const {
     }
     std::string marks(static_cast<std::size_t>(columns),' ');marks[static_cast<std::size_t>(boundary)]='|';
     const auto& risk=r.risk;
-    return vbox({text("Before "+number(r.before.totalValue)+" -> After "+number(r.after.totalValue)),
-        text("Change "+number(r.valueChange)+" | Return "+rateLabel(r.returnRate))|color(r.valueChange<0 ? theme::loss : theme::gain),
-        text("P/L(cost) "+number(r.before.profitLoss)+" -> "+number(r.after.profitLoss)+" | Future MDD "+rateLabel(risk.maxDrawdown)),
+    return vbox({text(tr("Before ")+number(r.before.totalValue)+tr(" -> After ")+number(r.after.totalValue)),
+        text(tr("Change ")+number(r.valueChange)+tr(" | Return ")+rateLabel(r.returnRate))|color(r.valueChange<0 ? theme::loss : theme::gain),
+        text(tr("P/L(cost) ")+number(r.before.profitLoss)+" -> "+number(r.after.profitLoss)+tr(" | Future MDD ")+rateLabel(risk.maxDrawdown)),
         text(s.result->values().at(risk.drawdownPeakIndex).date+" -> "+s.result->values().at(risk.drawdownTroughIndex).date),
-        chart.render(),text(marks),text("Blue history | Violet what-if | "+number(low)+".."+number(high)),
-        text("Boundary "+s.result->values().at(0).date+" | End "+s.result->values().at(30).date)});
+        chart.render(),text(marks),text(tr("Blue history | Violet what-if | ")+number(low)+".."+number(high)),
+        text(tr("Boundary ")+s.result->values().at(0).date+tr(" | End ")+s.result->values().at(30).date)});
 }
 ftxui::Element WhatIfScreen::timeline(int width,int rows) const {
     using namespace ftxui;
     auto& s=*impl_;
-    if(!s.summary) return paragraph("No valid scenario. "+s.feedback);
+    if(!s.summary) return paragraph(tr("No valid scenario. ")+localizedStatus(s.feedback));
     const auto& series=s.result->prices()[s.ticker];
     const auto& histories=s.history;
     auto history=std::find_if(histories.begin(),histories.end(),[&](const auto& item){return item.ticker()==series.ticker();});
@@ -207,26 +208,26 @@ ftxui::Element WhatIfScreen::timeline(int width,int rows) const {
     };
     const auto& m=*s.summary;
     const int i=std::clamp(s.hover,s.start,s.end);
-    return vbox({text(series.ticker()+"   |   Price   |   history / assumed future")|bold,
-        plot(true,rows),text(s.curve[i].date+"   Price "+number(priceAt(i))+"   Portfolio "+number(s.curve[i].value)),
+    return vbox({text(series.ticker()+tr("   |   Price   |   history / assumed future"))|bold,
+        plot(true,rows),text(s.curve[i].date+tr("   Price ")+number(priceAt(i))+tr("   Portfolio ")+number(s.curve[i].value)),
         plot(false,std::max(1,rows/2)),
-        text("Before "+number(m.before.totalValue)+" -> After "+number(m.after.totalValue)+"   P/L change "+number(m.valueChange)),
-        text("Return "+rateLabel(m.returnRate)+"   Future MDD "+rateLabel(m.risk.maxDrawdown)+"   Boundary "+series.at(0).date)});
+        text(tr("Before ")+number(m.before.totalValue)+tr(" -> After ")+number(m.after.totalValue)+tr("   P/L change ")+number(m.valueChange)),
+        text(tr("Return ")+rateLabel(m.returnRate)+tr("   Future MDD ")+rateLabel(m.risk.maxDrawdown)+tr("   Boundary ")+series.at(0).date)});
 }
 ftxui::Component WhatIfScreen::component(std::function<void()> back,std::function<ftxui::Dimensions()> dimensions) {
     using namespace ftxui;auto self=*this;auto s=impl_;
     MenuOption presetOption=MenuOption::Horizontal();presetOption.on_change=[self,s]() mutable{self.setPreset(static_cast<ScenarioPreset>(s->preset));};
-    auto presets=Menu(std::vector<std::string>{"Optimistic","Neutral","Pessimistic","Custom"},&s->preset,presetOption);
+    auto presets=Menu(menuLabels({"Optimistic","Neutral","Pessimistic","Custom"}),&s->preset,presetOption);
     MenuOption pathOption=MenuOption::Horizontal();pathOption.on_change=[self,s]() mutable{self.setPattern(static_cast<ScenarioPattern>(s->pattern));};
-    auto patterns=Menu(std::vector<std::string>{"Trend","Crash/recovery","Oscillating"},&s->pattern,pathOption);
+    auto patterns=Menu(menuLabels({"Trend","Crash/recovery","Oscillating"}),&s->pattern,pathOption);
     MenuOption tickerOption=MenuOption::Horizontal();tickerOption.on_change=[self,s]() mutable{if(!s->tickers.empty()) self.selectTicker(static_cast<std::size_t>(s->ticker));};
     auto tickers=Menu(&s->tickers,&s->ticker,tickerOption);
     InputOption input;input.multiline=false;
     input.on_change=[self,s]() mutable {if(!s->tickers.empty()) self.setChange(s->tickers[static_cast<std::size_t>(s->ticker)],s->rateText);};
     input.on_enter=[self]() mutable{self.apply();};
-    auto rate=Input(&s->rateText,"percent",input);s->input=rate;
+    auto rate=Input(&s->rateText,&tr("percent"),input);s->input=rate;
     MenuOption detailOption=MenuOption::Horizontal();detailOption.on_change=[s]{s->scroll=0;};
-    auto details=Menu(std::vector<std::string>{"Overview","Contributions","Future prices","Summary"},&s->detail,detailOption);
+    auto details=Menu(menuLabels({"Overview","Contributions","Future prices","Summary"}),&s->detail,detailOption);
     ButtonOption backOption;backOption.transform=[](const EntryState& state) {
         auto label=text(state.label);return state.focused ? label|inverted : label;
     };
@@ -245,9 +246,9 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
             self.setTarget(s->day,price);
         } catch(const std::exception& error) { s->feedback=error.what(); }
     };
-    auto exact=Input(&s->exact,"price / %",targetOptions);
+    auto exact=Input(&s->exact,&tr("price / %"),targetOptions);
     s->targetInput=exact;
-    auto leave=Button("Back",std::move(back),backOption);
+    auto leave=Button(&tr("Back"),std::move(back),backOption);
     s->controls={presets,patterns,tickers,rate,details,leave,exact};
     auto layout=Container::Vertical({presets,patterns,tickers,rate,details,leave,exact});
     auto renderer=Renderer(layout,[self,s,presets,patterns,tickers,rate,details,leave,exact,dimensions] {
@@ -258,26 +259,26 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
             Elements lines;
             if(s->detail==1) for(std::size_t i=0;i<s->summary->contributions.size();++i) {
                 const auto& c=s->summary->contributions[i];
-                auto line=paragraph(c.ticker+" | change "+number(c.valueChange)+" | contribution "+rateLabel(c.returnContribution));
+                auto line=paragraph(c.ticker+tr(" | change ")+number(c.valueChange)+tr(" | contribution ")+rateLabel(c.returnContribution));
                 if(i==static_cast<std::size_t>(s->scroll)) line=line|focus;
                 lines.push_back(line);
             } else for(std::size_t day=0;day<=30;++day) {
-                auto line=paragraph(s->result->values().at(day).date+" | price "+number(s->result->prices()[static_cast<std::size_t>(s->ticker)].at(day).close)+
-                    " | value "+number(s->result->values().at(day).close));
+                auto line=paragraph(s->result->values().at(day).date+tr(" | price ")+number(s->result->prices()[static_cast<std::size_t>(s->ticker)].at(day).close)+
+                    tr(" | value ")+number(s->result->values().at(day).close));
                 if(day==static_cast<std::size_t>(s->scroll)) line=line|focus;
                 lines.push_back(line);
             }
             body=vbox(std::move(lines))|vscroll_indicator|frame|flex;
         }
-        return vbox({text("What-if Simulator | "+std::string(s->example ? "SYNTHETIC EXAMPLE" : "user CSV"))|bold,
-            text("WHAT-IF ASSUMPTIONS ONLY - NOT A FORECAST")|color(Color::RGB(136,66,34)),presets->Render()|xframe,
-            patterns->Render()|xframe,hbox({tickers->Render()|xframe|flex,text(" Preset %: "),rate->Render()|size(WIDTH,EQUAL,12)}),
+        return vbox({text(tr("What-if Simulator | ")+std::string(s->example ? tr("SYNTHETIC EXAMPLE") : tr("user CSV")))|bold,
+            text(tr("WHAT-IF ASSUMPTIONS ONLY - NOT A FORECAST"))|color(Color::RGB(136,66,34)),presets->Render()|xframe,
+            patterns->Render()|xframe,hbox({tickers->Render()|xframe|flex,text(tr(" Preset %: ")),rate->Render()|size(WIDTH,EQUAL,12)}),
             details->Render(),body|flex,
-            hbox({text("Day "+std::to_string(s->day)+" [ / ]   "),exact->Render()|size(WIDTH,EQUAL,14),
-                s->detail==0 ? text("  [Today]")|reflect(s->homeBox) : text(""),
-                text("  [Delete]")|reflect(s->deleteBox),text("  [Reset]")|reflect(s->resetBox)}),
-            hbox({leave->Render(),text("   "+s->feedback)}),
-            text("Drag price | wheel pan | [ ] day | Enter target | Esc back")})|border|color(theme::ink)|bgcolor(theme::paper);
+            hbox({text(tr("Day ")+std::to_string(s->day)+" [ / ]   "),exact->Render()|size(WIDTH,EQUAL,14),
+                s->detail==0 ? text(tr("  [Today]"))|reflect(s->homeBox) : text(""),
+                text(tr("  [Delete]"))|reflect(s->deleteBox),text(tr("  [Reset]"))|reflect(s->resetBox)}),
+            hbox({leave->Render(),text("   "+localizedStatus(s->feedback))}),
+            text(tr("Drag price | wheel pan | [ ] day | Enter target | Esc back"))})|border|color(theme::ink)|bgcolor(theme::paper);
     });
     return CatchEvent(renderer,[s,self](Event event) mutable {
         if(event==Event::Tab || event==Event::TabReverse) {

@@ -1,5 +1,8 @@
 # RiskTree - What-if Portfolio Risk Analyzer
 
+처음 실행하면 한국어로 표시됩니다. **6 설정 → 언어 (L) → 한국어 / English**를 클릭하거나 입력창 밖에서 **L** 키를 누르면 즉시 전환됩니다. 영어 화면에서는 **6 Settings**에서 같은 방법으로 한국어로 돌아옵니다. 선택은 이번 실행 동안 유지되며 입력한 종목, CSV 경로와 시나리오는 그대로 사용할 수 있습니다.
+
+
 ## 사용자 프로그램과 보고서용 실험 도구
 
 사용자 프로그램의 메뉴는 Dashboard, Portfolio, Historical Analysis,

@@ -1,3 +1,4 @@
+#include "Language.hpp"
 #include "AppController.hpp"
 #include "CsvStorage.hpp"
 #include "ui/AppTerminal.hpp"
@@ -90,58 +91,62 @@ bool AppController::resetDemo() {
 }
 AppView AppController::view() const {
     static const char* titles[]={"Dashboard","Portfolio","Historical Analysis","What-if Simulator","Scenario Comparison","Help / Exit"};
-    AppView v{titles[static_cast<int>(screen_)],{},feedback_};
-    v.lines.push_back(state_.exampleData ? "SYNTHETIC EXAMPLE DATA - not real market prices" : "User CSV data - supplied offline");
+    AppView v{tr(titles[static_cast<int>(screen_)]),{},localizedStatus(feedback_)};
+    v.lines.push_back(state_.exampleData ? tr("SYNTHETIC EXAMPLE DATA - not real market prices") : tr("User CSV data - supplied offline"));
     if(screen_==AppScreen::Help) {
-        v.lines.insert(v.lines.end(),{"1-6: switch screens when not typing | arrows: menu | Tab: focus", "h / ?: help | Esc: Dashboard | q / Ctrl-C: exit",
-            "PageUp/PageDown: scroll content | Home/End: first/last content (outside CSV inputs)",
-            "CSV fields accept paths. Load validates both files before replacing state.",
-            "Demo restores synthetic data. Resize redraws automatically; small terminals show a notice.",
-            "What-if assumptions only, not forecasts. Fixed holdings; no fees/taxes/dividends.",
-            "2 opens the portfolio editor; select holding, edit fields, action, then confirm.",
-            "3 opens date inputs and the MDD chart.",
-            "4 opens assumptions, future paths and contribution details."});return v;
+        v.lines.insert(v.lines.end(),{tr("1-6: switch screens when not typing | arrows: menu | Tab: focus"), tr("h / ?: help | Esc: Dashboard | q / Ctrl-C: exit"),
+            tr("PageUp/PageDown: scroll content | Home/End: first/last content (outside CSV inputs)"),
+            tr("CSV fields accept paths. Load validates both files before replacing state."),
+            tr("Demo restores synthetic data. Resize redraws automatically; small terminals show a notice."),
+            tr("What-if assumptions only, not forecasts. Fixed holdings; no fees/taxes/dividends."),
+            tr("2 opens the portfolio editor; select holding, edit fields, action, then confirm."),
+            tr("3 opens date inputs and the MDD chart."),
+            tr("4 opens assumptions, future paths and contribution details.")});return v;
     }
-    if(!state_.historical) { v.lines.push_back("No holdings / no analysis available");return v; }
+    if(!state_.historical) { v.lines.push_back(tr("No holdings / no analysis available"));return v; }
     const auto& h=*state_.historical;
     if(screen_==AppScreen::Dashboard || screen_==AppScreen::Historical) {
         v.lines.push_back(h.startDate+" -> "+h.endDate);
-        v.lines.push_back("Portfolio value: "+number(h.endValue)+" | Period return: "+number(h.returnRate*100)+"%");
-        v.lines.push_back("MDD: "+number(h.risk.maxDrawdown*100)+"% | "+h.drawdownPeakDate+" -> "+h.drawdownTroughDate);
+        v.lines.push_back(tr("Portfolio value: ")+number(h.endValue)+tr(" | Period return: ")+number(h.returnRate*100)+"%");
+        v.lines.push_back(tr("MDD: ")+number(h.risk.maxDrawdown*100)+"% | "+h.drawdownPeakDate+" -> "+h.drawdownTroughDate);
         if(screen_==AppScreen::Historical) {
-            v.lines.push_back("Select dates and view the MDD chart");
-            v.lines.push_back(h.drawdownDescription);
+            v.lines.push_back(tr("Select dates and view the MDD chart"));
+            if(language()==Language::English) v.lines.push_back(h.drawdownDescription);
+            else if(h.risk.maxDrawdown==0)
+                v.lines.push_back(tr("No drawdown in the selected observations; reference date ")+h.startDate);
+            else v.lines.push_back(tr("Peak ")+h.drawdownPeakDate+" ("+number(h.drawdownPeakValue)+
+                tr(") -> trough ")+h.drawdownTroughDate+" ("+number(h.drawdownTroughValue)+")");
         }
     }
     if(screen_==AppScreen::Portfolio) {
-        v.lines.push_back("Edit holdings and save/load CSV files");
-        for(const auto& p:state_.portfolio.positions()) v.lines.push_back(p.ticker+" | quantity "+number(p.quantity)+" | average cost "+number(p.averageCost));
+        v.lines.push_back(tr("Edit holdings and save/load CSV files"));
+        for(const auto& p:state_.portfolio.positions()) v.lines.push_back(p.ticker+tr(" | quantity ")+number(p.quantity)+tr(" | average cost ")+number(p.averageCost));
     }
-    if(screen_==AppScreen::WhatIf) v.lines.push_back("Change assumptions and view future paths");
+    if(screen_==AppScreen::WhatIf) v.lines.push_back(tr("Change assumptions and view future paths"));
     if(screen_==AppScreen::WhatIf || screen_==AppScreen::Comparison)
-        for(const auto& row:state_.comparison->rows) v.lines.push_back(row.name+" | final "+number(row.summary.after.totalValue)+
-            " | change "+number(row.summary.returnRate*100)+"% | MDD "+number(row.summary.risk.maxDrawdown*100)+"%");
+        for(const auto& row:state_.comparison->rows) v.lines.push_back(tr(row.name)+tr(" | final ")+number(row.summary.after.totalValue)+
+            tr(" | change ")+number(row.summary.returnRate*100)+tr("% | MDD ")+number(row.summary.risk.maxDrawdown*100)+"%");
     return v;
 }
 int AppController::run(int argc,char* argv[]) {
     try {
         if(argc==2 && std::string_view(argv[1])=="--help") {
-            std::cout<<"RiskTree | Usage: risktree [--help|--demo]\n"
-                <<"No arguments: FTXUI terminal. Demo: synthetic offline analysis, no terminal needed.\n";return 0;
+            std::cout<<tr("RiskTree | Usage: risktree [--help|--demo]\n")
+                <<tr("No arguments: FTXUI terminal. Demo: synthetic offline analysis, no terminal needed.\n");return 0;
         }
         if(argc==2 && std::string_view(argv[1])=="--demo") {
             if(!resetDemo()) throw std::runtime_error(feedback_);
             selectScreen(0);for(const auto& line:view().lines) std::cout<<line<<'\n';
             selectScreen(4);for(const auto& line:view().lines) std::cout<<line<<'\n';return 0;
         }
-        if(argc!=1) { std::cerr<<"Invalid arguments. Use --help.\n";return 1; }
+        if(argc!=1) { std::cerr<<tr("Invalid arguments. Use --help.\n");return 1; }
 #ifdef _WIN32
         const bool terminal=_isatty(_fileno(stdin)) && _isatty(_fileno(stdout));
 #else
         const bool terminal=isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
 #endif
-        if(!terminal) { std::cerr<<"Interactive terminal required. Use --demo or --help.\n";return 1; }
+        if(!terminal) { std::cerr<<tr("Interactive terminal required. Use --demo or --help.\n");return 1; }
         return ui::runTerminal(*this);
-    } catch(const std::exception& error) { std::cerr<<"Error: "<<error.what()<<'\n';return 1; }
+    } catch(const std::exception& error) { std::cerr<<tr("Error: ")<<error.what()<<'\n';return 1; }
 }
 } // namespace risktree

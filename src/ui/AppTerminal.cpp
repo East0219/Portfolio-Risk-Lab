@@ -1,3 +1,4 @@
+#include "ui/TranslatedMenu.hpp"
 #include "ui/Charts.hpp"
 #include "ui/ScenarioComparisonScreen.hpp"
 #include "ui/AppTerminal.hpp"
@@ -27,8 +28,8 @@ private:
 }
 ftxui::Element renderAppView(const AppController& controller,int width,int height,ContentViewport* viewport) {
     using namespace ftxui;
-    if(width<64 || height<20) return vbox({text("RiskTree - terminal too small"),
-        text("Resize to at least 64x20. q exits; h opens help.")})|border;
+    if(width<64 || height<20) return vbox({text(tr("RiskTree - terminal too small")),
+        text(tr("Resize to at least 64x20. q exits; h opens help."))})|border;
     const auto view=controller.view();Elements lines;
     lines.push_back(text(view.title)|bold|color(theme::history));
     for(const auto& line:view.lines) lines.push_back(paragraph(line));
@@ -54,13 +55,19 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
     };
     auto fields=std::make_shared<Fields>();
     fields->selected=static_cast<int>(controller.screen());
-    auto holdingInput=Input(&fields->holdings,"Holdings CSV");
-    auto priceInput=Input(&fields->prices,"Prices CSV");
-    auto load=Button("Load CSV",[&,fields]{controller.loadData(fields->holdings,fields->prices);fields->viewport.position=0;});
-    auto demo=Button("Restore example",[&,fields]{controller.resetDemo();fields->viewport.position=0;});
-    auto exit=Button("Exit",onExit);
+    auto holdingInput=Input(&fields->holdings,&tr("Holdings CSV"));
+    auto priceInput=Input(&fields->prices,&tr("Prices CSV"));
+    auto load=Button(&tr("Load CSV"),[&,fields]{controller.loadData(fields->holdings,fields->prices);fields->viewport.position=0;});
+    auto demo=Button(&tr("Restore example"),[&,fields]{controller.resetDemo();fields->viewport.position=0;});
+    auto toggleLanguage=[fields]{
+        setLanguage(language()==Language::Korean ? Language::English : Language::Korean);
+        fields->viewport.position=0;
+    };
+    auto switchLanguage=Button("한국어 / English",toggleLanguage,ButtonOption::Ascii());
+    auto exit=Button(&tr("Exit"),onExit);
     auto buttons=Container::Horizontal({load,demo,exit});
-    auto general=Container::Vertical({holdingInput,priceInput,buttons});
+    auto languageControl=Maybe(switchLanguage,[fields]{return fields->selected==5;});
+    auto general=Container::Vertical({holdingInput,priceInput,buttons,languageControl});
     PortfolioScreen editor(controller);
     HistoricalAnalysisScreen historical(controller);
     WhatIfScreen whatIf(controller);
@@ -94,26 +101,29 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
     };
     MenuOption option=MenuOption::Horizontal();
     option.on_change=[fields,select]() mutable {select(fields->selected);};
-    auto menu=Menu(std::vector<std::string>{"1 Home","2 Portfolio","3 History","4 What-if","5 Compare","6 Help"},&fields->selected,option);
+    auto menu=Menu(menuLabels({"1 Home","2 Portfolio","3 History","4 What-if","5 Compare","6 Settings"}),&fields->selected,option);
     fields->navigation=menu;
     select(fields->selected);
     auto layout=Container::Vertical({menu,pages});
-    auto renderer=Renderer(layout,[&,fields,menu,pages,holdingInput,priceInput,buttons,dimensions]{
+    auto renderer=Renderer(layout,[&,fields,menu,pages,holdingInput,priceInput,buttons,languageControl,dimensions]{
         const auto d=dimensions();
         if(d.dimx<64 || d.dimy<20) return renderAppView(controller,d.dimx,d.dimy);
         Element body;
         if(fields->page) body=pages->Render();
         else {
             auto actions=controller.screen()==AppScreen::Dashboard
-                ? hbox({text(fields->viewport.byClass ? "[ Asset classes / a ]" : "[ Holdings / a ]")|reflect(fields->viewport.allocationButton),
-                        text("  "),text("[ Open What-if / w ]")|reflect(fields->viewport.simulatorButton)}) : text("");
+                ? hbox({text(fields->viewport.byClass ? tr("[ Asset classes / a ]") : tr("[ Holdings / a ]"))|reflect(fields->viewport.allocationButton),
+                        text("  "),text(tr("[ Open What-if / w ]"))|reflect(fields->viewport.simulatorButton)}) : text("");
+            if(controller.screen()==AppScreen::Help) {
+                actions=hbox({text(tr("Language")+" (L): "),languageControl->Render(),text(language()==Language::Korean ? "  현재: 한국어" : "  Current: English")});
+            }
             body=vbox({actions,renderAppView(controller,d.dimx,d.dimy,&fields->viewport)|flex,
-                hbox({text("Holdings: "),holdingInput->Render()|flex,text(" Prices: "),priceInput->Render()|flex}),
-                buttons->Render(),text("1-6 screens | Tab focus | PgUp/PgDn scroll | q exit")})|border;
+                hbox({text(tr("Holdings: ")),holdingInput->Render()|flex,text(tr(" Prices: ")),priceInput->Render()|flex}),
+                buttons->Render(),text(tr("1-6 screens | Tab focus | PgUp/PgDn scroll | q exit"))})|border;
         }
         return vbox({menu->Render()|xframe,body|flex})|color(theme::ink)|bgcolor(theme::paper);
     });
-    return CatchEvent(renderer,[&,fields,select,menu,pages,holdingInput,priceInput,load,demo,exit,onExit,editor,historical,whatIf](Event event) mutable {
+    return CatchEvent(renderer,[&,fields,select,menu,pages,holdingInput,priceInput,load,demo,exit,switchLanguage,toggleLanguage,onExit,editor,historical,whatIf](Event event) mutable {
         if(fields->page==1 && editor.pending()) {
             if(event==Event::Return) editor.confirm();
             else if(event==Event::Escape) editor.cancel();
@@ -126,6 +136,9 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
             for(int i=0;i<6;++i) if(event==Event::Character(static_cast<char>('1'+i))) {
                 select(i);menu->TakeFocus();return true;
             }
+            if(controller.screen()==AppScreen::Help && (event==Event::Character('l') || event==Event::Character('L'))) {
+                toggleLanguage();return true;
+            }
             if(event==Event::Character('h') || event==Event::Character('?')) {select(5);menu->TakeFocus();return true;}
             if(event==Event::Character('q') || event==Event::CtrlC) {onExit();return true;}
         }
@@ -134,7 +147,8 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
             return false;
         }
         if(event==Event::Tab || event==Event::TabReverse) {
-            const Components controls{menu,holdingInput,priceInput,load,demo,exit};
+            Components controls{menu,holdingInput,priceInput,load,demo,exit};
+            if(controller.screen()==AppScreen::Help) controls.push_back(switchLanguage);
             std::size_t current=0;
             for(std::size_t i=0;i<controls.size();++i) if(controls[i]->Focused()) {current=i;break;}
             const auto next=event==Event::Tab ? (current+1)%controls.size() : (current+controls.size()-1)%controls.size();

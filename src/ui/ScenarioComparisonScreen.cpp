@@ -1,3 +1,4 @@
+#include "Language.hpp"
 #include "ui/ScenarioComparisonScreen.hpp"
 #include "ui/Charts.hpp"
 #include <algorithm>
@@ -43,7 +44,7 @@ struct ScenarioComparisonScreen::State {
 
     void publish(std::optional<ScenarioComparison> next,int index) {
         comparison=std::move(next);date=index;scroll=0;error.clear();names.clear();
-        if(comparison) for(const auto& row:comparison->rows) names.push_back(row.name);
+        if(comparison) for(const auto& row:comparison->rows) names.push_back(tr(row.name));
         selected=std::clamp(selected,0,std::max(0,static_cast<int>(names.size())-1));
     }
     void moveDate(int delta) {
@@ -67,7 +68,10 @@ struct ScenarioComparisonScreen::State {
 ScenarioComparisonScreen::ScenarioComparisonScreen(const AppController& app):state_(std::make_shared<State>(app)) {refresh();}
 void ScenarioComparisonScreen::refresh() {
     auto& s=*state_;
-    if(s.revision==s.app.state().revision) return;
+    if(s.revision==s.app.state().revision) {
+        if(s.comparison) for(std::size_t i=0;i<s.names.size();++i) s.names[i]=tr(s.comparison->rows[i].name);
+        return;
+    }
     s.publish(s.app.state().comparison,std::max(0,static_cast<int>(s.app.state().valueCurve.size())-1));
     s.revision=s.app.state().revision;
 }
@@ -80,18 +84,18 @@ Component ScenarioComparisonScreen::component(std::function<Dimensions()> dimens
     auto scenarios=Menu(&s->names,&s->selected,option);
     auto controls=Container::Horizontal({previous,next,scenarios});
     auto rendered=Renderer(controls,[s,previous,next,scenarios,dimensions] {
-        if(!s->comparison) return text("Scenario Comparison | No common portfolio history")|border;
+        if(!s->comparison) return text(tr("Scenario Comparison | No common portfolio history"))|border;
         const auto& comparison=*s->comparison;
         const auto& selected=comparison.rows[s->selected];
         const int width=std::clamp(dimensions().dimx-3,4,240);
         const int height=std::clamp(dimensions().dimy-15,2,12);
         const double low=*comparison.graphMin,high=*comparison.graphMax;
         LineChart chart(width,height);
-        Elements table{metricRow({"Scenario","Final value","Cost P/L","Change","Return","MDD"},theme::ink,width)|bold};
+        Elements table{metricRow({tr("Scenario"),tr("Final value"),tr("Cost P/L"),tr("Change"),tr("Return"),tr("MDD")},theme::ink,width)|bold};
         for(const auto& row:comparison.rows) {
             const auto& m=row.summary;
             auto ink=seriesColor(row.name);
-            table.push_back(metricRow({row.name,amount(m.after.totalValue),amount(m.after.profitLoss),
+            table.push_back(metricRow({tr(row.name),amount(m.after.totalValue),amount(m.after.profitLoss),
                 amount(m.valueChange),rate(m.returnRate),rate(m.risk.maxDrawdown)},ink,width));
             int lastX=0,lastY=0;
             for(std::size_t i=0;i<row.curve.size();++i) {
@@ -108,14 +112,14 @@ Component ScenarioComparisonScreen::component(std::function<Dimensions()> dimens
             auto item=text(c.ticker+"    "+amount(c.valueChange)+"    "+rate(c.returnContribution));
             items.push_back(static_cast<int>(i)==s->scroll ? item|focus : item);
         }
-        return vbox({text("Scenario Comparison  |  30-day assumptions")|bold,
-            hbox({text("Base "),previous->Render(),text(" "+comparison.dates.front()+" "),next->Render(),
-                text(s->app.state().exampleData ? "   Synthetic example" : "   User CSV")}),
+        return vbox({text(tr("Scenario Comparison  |  30-day assumptions"))|bold,
+            hbox({text(tr("Base ")),previous->Render(),text(" "+comparison.dates.front()+" "),next->Render(),
+                text(s->app.state().exampleData ? tr("   Synthetic example") : tr("   User CSV"))}),
             vbox(std::move(table)),chart.render(),
-            text("Value in portfolio currency   "+amount(low)+" .. "+amount(high)+"   |   End "+comparison.dates.back()),
-            hbox({text("Contributions   "),scenarios->Render()}),
+            text(tr("Value in portfolio currency   ")+amount(low)+" .. "+amount(high)+tr("   |   End ")+comparison.dates.back()),
+            hbox({text(tr("Contributions   ")),scenarios->Render()}),
             vbox(std::move(items))|vscroll_indicator|yframe|flex,
-            text(s->error.empty() ? "Tab: date / scenario   |   PgUp/PgDn: contributions" : s->error)})|bgcolor(theme::card)|border;
+            text(s->error.empty() ? tr("Tab: date / scenario   |   PgUp/PgDn: contributions") : localizedStatus(s->error))})|bgcolor(theme::card)|border;
     });
     return CatchEvent(rendered,[s](Event event) {
         if(!s->comparison) return false;
