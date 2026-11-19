@@ -13,6 +13,14 @@ void runTableImportTests() {
     auto data=holdings();
     check(data.portfolio.at(0).ticker=="005930");
     check(data.portfolio.valueSeries(data.history).at(0).close==140540);
+    const auto workbook=openTables("data/example_broker.xlsx");
+    check(workbook.size()==2 && workbook[1].name=="가격 이력");
+    auto excel=previewTable(workbook[0],0,matchHeaders(workbook[0].rows[0]),ImportKind::Holdings,"2026-03-01",{},{});
+    check(excel.portfolio.at(0).ticker==data.portfolio.at(0).ticker && excel.portfolio.at(1).ticker=="AAPL");
+    check(excel.portfolio.valueSeries(excel.history).back().close==data.portfolio.valueSeries(data.history).back().close);
+    auto history=previewTable(workbook[1],0,matchHeaders(workbook[1].rows[0]),ImportKind::History,"",excel.portfolio,excel.history);
+    const auto curve=history.portfolio.valueSeries(history.history);
+    check(curve.size()==2 && curve.back().date=="2026-03-02" && curve.back().close==142546);
     table.rows[1][3]="";
     try{holdings();check(false);}catch(const std::invalid_argument& e){check(std::string(e.what()).find("#2")!=std::string::npos);}
     check(holdings({"","77"}).history.front().at(0).close==77);

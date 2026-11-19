@@ -41,6 +41,7 @@ double numeric(std::string s) {
 std::vector<ImportTable> openTables(const std::filesystem::path& path) {
     auto ext=path.extension().string();
     for(auto& c:ext) if(c>='A' && c<='Z') c+=32;
+    if(ext==".xlsx")return openWorkbook(path);
     if(ext!=".csv") throw std::invalid_argument(tr("Unsupported file format"));
     if(std::filesystem::file_size(path)>16*1024*1024) throw std::invalid_argument(tr("File too large"));
     std::ifstream in(path,std::ios::binary);
@@ -93,6 +94,8 @@ ImportedData previewTable(const ImportTable& table,std::size_t header,const Colu
         if(std::all_of(row.begin(),row.end(),[](const auto& s){return trim(s).empty();})) continue;
         auto get=[&](F f) {
             const int col=cols[static_cast<unsigned>(f)];
+            if(col>=0 && static_cast<std::size_t>(col)<row.size() && row[col]=="#XLSX_ERROR")
+                throw std::invalid_argument(tr("Cell error or missing formula result"));
             return col>=0 && static_cast<std::size_t>(col)<row.size() ? trim(row[col]) : std::string{};
         };
         try {
