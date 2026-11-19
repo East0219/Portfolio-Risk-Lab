@@ -13,6 +13,7 @@ struct AppState {
     std::vector<PricePoint> valueCurve;
     std::vector<NamedScenario> scenarios;
     std::optional<ScenarioComparison> comparison;
+    std::size_t revision=0;
     bool exampleData=true;
 };
 struct AppView { std::string title; std::vector<std::string> lines; std::string feedback; };

@@ -73,12 +73,11 @@ void runHistoricalScreenTests() {
     component->OnEvent(Event::Tab);component->OnEvent(Event::Return);check(history.analysis()->begin==0);
     component->OnEvent(Event::Tab);component->OnEvent(Event::Return);check(back);
     app.selectScreen(2);Dimensions size{80,20};auto root=makeAppComponent(app,[]{},[&]{return size;});root->TakeFocus();
-    check(root->OnEvent(Event::Character('e')));
     auto modal=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(modal,root->Render());
     check(modal.ToString().find("Chart scale:")!=std::string::npos);
     size={100,30};auto larger=Screen::Create(Dimension::Fixed(100),Dimension::Fixed(30));Render(larger,root->Render());
     check(larger.ToString().find("MDD 50.00%")!=std::string::npos);
-    check(root->OnEvent(Event::Escape));check(app.screen()==AppScreen::Historical);
+    check(root->OnEvent(Event::Escape));check(app.screen()==AppScreen::Dashboard);
     check(app.replaceData(Portfolio{},{}));history.refresh();check(!history.analysis());
     check(!history.apply() && history.feedback().find("No common")!=std::string::npos);
     check(app.replaceData(portfolio,{PriceSeries{"A",{{"2024-01-01",50},{"2024-01-02",100},{"2024-01-03",80}}}}));

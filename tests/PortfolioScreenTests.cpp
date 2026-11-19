@@ -98,9 +98,8 @@ void runPortfolioScreenTests() {
     auto canvas=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(canvas,component->Render());
     check(canvas.ToString().find("Portfolio editor")!=std::string::npos && canvas.ToString().find("Save CSV")!=std::string::npos);
     app.selectScreen(1);auto root=makeAppComponent(app,[]{},[]{return Dimensions{80,20};});root->TakeFocus();
-    check(root->OnEvent(Event::Character('e')));
     auto modal=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(modal,root->Render());
     check(modal.ToString().find("Portfolio editor")!=std::string::npos);
-    check(root->OnEvent(Event::Escape));check(app.screen()==AppScreen::Portfolio);
+    check(root->OnEvent(Event::Escape));check(app.screen()==AppScreen::Dashboard);
     std::cout<<"PortfolioScreen: "<<checks<<" checks passed.\n";
 }
