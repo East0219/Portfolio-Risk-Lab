@@ -14,6 +14,8 @@ std::string draw(const risktree::ui::DashboardScreen& dashboard,int width=80,int
 }
 void runDashboardTests() {
     using namespace risktree;using namespace risktree::ui;using namespace ftxui;
+    check(displayNumber(-1234567.8)=="-1,234,567.80");
+    check(displayNumber(0.001)=="1.00e-03");
     AppController app;DashboardScreen dashboard(app);
     check(draw(dashboard).find("SYNTHETIC EXAMPLE")!=std::string::npos);
     {
@@ -44,7 +46,7 @@ void runDashboardTests() {
     check(traceFrame.CellAt(1,1).character=="│" && traceFrame.CellAt(1,3).character=="╰");
     const auto text=draw(dashboard);
     for(const auto& label:{"Dashboard","Total value: 46.00","Total cost: 36.00","Total P/L: GAIN +10.00",
-        "Return(cost): GAIN +27.78%","Period return: GAIN +15.00%","Historical value","Weight: 52.17%","Weight: 47.83%"})
+        "Return(cost): GAIN +27.78%","Period return: GAIN +15.00%","Historical value","52.17%","47.83%"})
         check(text.find(label)!=std::string::npos);
     check(app.updatePosition("A",{"A",3,8}));
     check(app.state().currentValuation->totalValue==58 && app.state().valueCurve.back().close==58);

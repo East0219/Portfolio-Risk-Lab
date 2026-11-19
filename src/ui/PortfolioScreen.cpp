@@ -83,7 +83,7 @@ bool PortfolioScreen::stage(PortfolioAction action) {
             }
             s.position=std::move(p);break;
         }
-        case PortfolioAction::New: break;
+        case PortfolioAction::Demo: case PortfolioAction::New: break;
         case PortfolioAction::SetPrice: case PortfolioAction::DeletePrice:
             s.target=s.app.state().portfolio.at(s.selected).ticker;s.day=s.form.date;
             s.close=action==PortfolioAction::SetPrice ? std::optional<double>(parse(s.form.close)) : std::nullopt;
@@ -101,6 +101,7 @@ bool PortfolioScreen::stage(PortfolioAction action) {
         const auto detail=s.position ? s.position->ticker+tr(" qty=")+number(s.position->quantity)+tr(" cost=")+number(s.position->averageCost)
             : action==PortfolioAction::Delete ? s.target : s.savedHoldings+" + "+s.savedPrices;
         s.feedback=std::string(tr("Confirm "))+label+detail+tr("? Enter = confirm | Esc = cancel");
+        if(action==PortfolioAction::Demo) s.feedback=tr("Restore example")+"? Enter / Esc";
         if(action==PortfolioAction::New) s.feedback=tr("Start empty? Unsaved data will be replaced. Enter / Esc");
         if(action==PortfolioAction::SetPrice || action==PortfolioAction::DeletePrice)
             s.feedback=tr("Confirm ")+s.target+" "+s.day+" "+(s.close ? number(*s.close) : tr("Delete"))+" (Enter / Esc)";
@@ -115,6 +116,7 @@ bool PortfolioScreen::confirm() {
     case PortfolioAction::Add: ok=s.app.addPosition(*s.position,s.initial);break;
     case PortfolioAction::Change: ok=s.app.updatePosition(s.target,*s.position);break;
     case PortfolioAction::Delete: ok=s.app.removePosition(s.target);break;
+    case PortfolioAction::Demo: ok=s.app.resetDemo();s.page=0;break;
     case PortfolioAction::New: ok=s.app.replaceData({},{});s.page=0;break;
     case PortfolioAction::SetPrice: case PortfolioAction::DeletePrice: ok=s.app.editPrice(s.target,s.day,s.close);break;
     case PortfolioAction::Save: ok=s.app.saveData(s.savedHoldings,s.savedPrices);break;
@@ -129,7 +131,7 @@ ftxui::Component PortfolioScreen::component(std::function<void()> back) {
     InputOption single; single.multiline=false;
     auto ticker=Input(&s->form.ticker,&tr("Ticker"),single),quantity=Input(&s->form.quantity,&tr("Quantity"),single),cost=Input(&s->form.averageCost,&tr("Average cost"),single);
     auto category=Input(&s->form.assetClass,&tr("Unclassified"),single);
-    auto holdings=Input(&s->holdings,&tr("Holdings CSV")),prices=Input(&s->prices,&tr("Prices CSV"));
+    auto holdings=Input(&s->holdings,&tr("Holdings CSV"),single),prices=Input(&s->prices,&tr("Prices CSV"),single);
     // Capture a lightweight screen facade, not a raw pointer to its owner.
     auto self=*this;
     auto add=Button(&tr("Add"),[self]() mutable{self.stage(PortfolioAction::Add);});
@@ -142,18 +144,18 @@ ftxui::Component PortfolioScreen::component(std::function<void()> back) {
     auto pricePage=Button(&tr("Price history"),[s]{s->page=1;s->refresh();},ButtonOption::Ascii());
     auto newBook=Button(&tr("New portfolio"),[self]() mutable{self.stage(PortfolioAction::New);},ButtonOption::Ascii());
     auto leave=Button(&tr("Back"),std::move(back));
-    auto buttons=Container::Horizontal({add,change,remove,save,load,leave});
+    auto buttons=Container::Horizontal({add,change,remove,leave});
+    auto files=Button(&tr("Manage files"),[s]{s->page=3;},ButtonOption::Ascii());
     auto import=Button(&tr("Import table"),[s]{s->page=2;},ButtonOption::Ascii());
-    auto tools=Container::Horizontal({pricePage,newBook,import});
+    auto tools=Container::Horizontal({pricePage,files,import});
     s->inputs={ticker,quantity,cost,category,holdings,prices,date,close};
-    s->controls={list,ticker,quantity,cost,category,date,close,holdings,prices,pricePage,newBook,import,add,change,remove,save,load,leave};
-    auto layout=Container::Vertical({list,ticker,quantity,cost,category,date,close,holdings,prices,tools,buttons});
-    auto renderer=Renderer(layout,[s,list,ticker,quantity,cost,category,date,close,holdings,prices,tools,buttons] {
+    s->controls={list,ticker,quantity,cost,category,date,close,pricePage,files,import,add,change,remove,leave};
+    auto layout=Container::Vertical({list,ticker,quantity,cost,category,date,close,tools,buttons});
+    auto renderer=Renderer(layout,[s,list,ticker,quantity,cost,category,date,close,tools,buttons] {
         return vbox({text(tr("Portfolio editor | select holding, edit fields, then action"))|bold|color(theme::history),
             list->Render()|vscroll_indicator|frame|size(HEIGHT,LESS_THAN,4)|flex,
             hbox({text(tr("Ticker:   ")),ticker->Render()}),hbox({text(tr("Quantity: ")),quantity->Render()}),
             hbox({text(tr("Avg cost: ")),cost->Render()}),hbox({text(tr("Asset class: ")),category->Render()}),hbox({text(tr("First observation")),date->Render()|flex,close->Render()|flex}),
-            hbox({text(tr("Holdings CSV: ")),holdings->Render()}),hbox({text(tr("Prices CSV:   ")),prices->Render()}),
             tools->Render(),buttons->Render(),paragraph(localizedStatus(s->feedback))|color(theme::warning),
             text(tr("Tab/Shift+Tab focus | Enter action/confirm | Esc cancel/back"))})|border;
     });
@@ -171,7 +173,16 @@ ftxui::Component PortfolioScreen::component(std::function<void()> back) {
             priceButtons->Render(),paragraph(localizedStatus(s->feedback))})|border;
     });
     auto importer=importScreen(s->app,[s]{s->page=0;s->refresh();},s->inputs);
-    auto pages=Container::Tab({renderer,history,importer},&s->page);
+    auto restore=Button(&tr("Restore example"),[self]() mutable{self.stage(PortfolioAction::Demo);},ButtonOption::Ascii());
+    auto leaveFiles=Button(&tr("Back"),[s]{s->page=0;},ButtonOption::Ascii());
+    auto fileActions=Container::Horizontal({save,load});
+    auto resetActions=Container::Horizontal({newBook,restore,leaveFiles});
+    auto filePage=Renderer(Container::Vertical({holdings,prices,fileActions,resetActions}),[=]{
+        return vbox({text(tr("Manage files"))|bold|color(theme::history),
+            text(tr("Holdings CSV")),holdings->Render(),text(tr("Prices CSV")),prices->Render(),
+            fileActions->Render(),separator(),resetActions->Render(),paragraph(localizedStatus(s->feedback))})|border;
+    });
+    auto pages=Container::Tab({renderer,history,importer,filePage},&s->page);
     return CatchEvent(pages,[s,self](Event event) mutable {
         if(self.pending()) {
             if(event==Event::Return) {self.confirm();return true;}

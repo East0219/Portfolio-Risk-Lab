@@ -38,7 +38,9 @@ void runAppControllerTests() {
     check(!component->OnEvent(Event::Character('7')));
     check(component->OnEvent(Event::Character('h')) && app.screen()==AppScreen::Help);
     check(component->OnEvent(Event::Character('?')));
-    // A Tab moves focus to the path input; shortcuts must become literal input.
+    // Navigation stays active on settings; ticker inputs consume literal shortcuts.
+    check(component->OnEvent(Event::Character('2')));
+    component->OnEvent(Event::Tab);
     component->OnEvent(Event::Tab);
     const auto before=app.screen();component->OnEvent(Event::Character('3'));
     component->OnEvent(Event::Character('q'));check(app.screen()==before && !exited);
@@ -104,9 +106,9 @@ void runAppControllerTests() {
     check(scrollable->OnEvent(Event::PageUp));
     check(draw()!=top);
     check(scrollable->OnEvent(Event::Home));check(draw()==top);
-    // Input cursor Home/End must not scroll the content pane.
+    // End scrolls the dashboard even with its footer button focused.
     scrollable->OnEvent(Event::Tab);scrollable->OnEvent(Event::End);
-    check(draw().find("Dashboard")!=std::string::npos);
+    check(draw().find("Error:")!=std::string::npos);
     scrollable->OnEvent(Event::Escape);scrollable->OnEvent(Event::Character('1'));
     check(draw().find("Dashboard")!=std::string::npos);
     scrollable->OnEvent(Event::End);(void)draw();

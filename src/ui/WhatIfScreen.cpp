@@ -11,11 +11,6 @@
 #include <stdexcept>
 namespace risktree::ui {
 namespace {
-std::string number(double value) {
-    std::ostringstream out;out.imbue(std::locale::classic());
-    if(std::abs(value)>=1e9) out<<std::scientific;else out<<std::fixed;
-    out<<std::setprecision(2)<<value;return out.str();
-}
 double percent(const std::string& text) {
     double value=0;const auto parsed=std::from_chars(text.data(),text.data()+text.size(),value);
     if(parsed.ec!=std::errc{} || parsed.ptr!=text.data()+text.size() || !std::isfinite(value))
@@ -23,7 +18,7 @@ double percent(const std::string& text) {
     return value/100;
 }
 std::string rateLabel(double rate) {
-    if(std::abs(rate)>std::numeric_limits<double>::max()/100) return number(rate)+tr(" (fraction)");
+    if(std::abs(rate)>std::numeric_limits<double>::max()/100) return displayNumber(rate)+tr(" (fraction)");
     const double value=rate*100;
     std::ostringstream out;out.imbue(std::locale::classic());out<<std::setprecision(4)<<value<<'%';return out.str();
 }
@@ -163,11 +158,11 @@ ftxui::Element WhatIfScreen::renderOverview(int width) const {
     }
     std::string marks(static_cast<std::size_t>(columns),' ');marks[static_cast<std::size_t>(boundary)]='|';
     const auto& risk=r.risk;
-    return vbox({text(tr("Before ")+number(r.before.totalValue)+tr(" -> After ")+number(r.after.totalValue)),
-        text(tr("Change ")+number(r.valueChange)+tr(" | Return ")+rateLabel(r.returnRate))|color(r.valueChange<0 ? theme::loss : theme::gain),
-        text(tr("P/L(cost) ")+number(r.before.profitLoss)+" -> "+number(r.after.profitLoss)+tr(" | Future MDD ")+rateLabel(risk.maxDrawdown)),
+    return vbox({text(tr("Before ")+displayNumber(r.before.totalValue)+tr(" -> After ")+displayNumber(r.after.totalValue)),
+        text(tr("Change ")+displayNumber(r.valueChange)+tr(" | Return ")+rateLabel(r.returnRate))|color(r.valueChange<0 ? theme::loss : theme::gain),
+        text(tr("P/L(cost) ")+displayNumber(r.before.profitLoss)+" -> "+displayNumber(r.after.profitLoss)+tr(" | Future MDD ")+rateLabel(risk.maxDrawdown)),
         text(s.result->values().at(risk.drawdownPeakIndex).date+" -> "+s.result->values().at(risk.drawdownTroughIndex).date),
-        chart.render(),text(marks),text(tr("Blue history | Violet what-if | ")+number(low)+".."+number(high)),
+        chart.render(),text(marks),text(tr("Blue history | Violet what-if | ")+displayNumber(low)+".."+displayNumber(high)),
         text(tr("Boundary ")+s.result->values().at(0).date+tr(" | End ")+s.result->values().at(30).date)});
 }
 void WhatIfScreen::endDrag() {impl_->dragging=false;impl_->capture.reset();}
@@ -234,9 +229,9 @@ ftxui::Element WhatIfScreen::timeline(int width,int rows) const {
     const auto& m=*s.summary;
     const int i=std::clamp(s.hover,s.start,s.end);
     return vbox({text(series.ticker()+tr("   |   Price   |   history / assumed future"))|bold,
-        plot(true,rows),text(s.curve[i].date+tr("   Price ")+number(priceAt(i))+tr("   Portfolio ")+number(s.curve[i].value)),
+        plot(true,rows),text(s.curve[i].date+tr("   Price ")+displayNumber(priceAt(i))+tr("   Portfolio ")+displayNumber(s.curve[i].value)),
         plot(false,std::max(1,rows/2)),
-        text(tr("Before ")+number(m.before.totalValue)+tr(" -> After ")+number(m.after.totalValue)+tr("   P/L change ")+number(m.valueChange)),
+        text(tr("Before ")+displayNumber(m.before.totalValue)+tr(" -> After ")+displayNumber(m.after.totalValue)+tr("   P/L change ")+displayNumber(m.valueChange)),
         text(tr("Return ")+rateLabel(m.returnRate)+tr("   Future MDD ")+rateLabel(m.risk.maxDrawdown)+tr("   Boundary ")+series.at(0).date)});
 }
 ftxui::Component WhatIfScreen::component(std::function<void()> back,std::function<ftxui::Dimensions()> dimensions) {
@@ -295,18 +290,18 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
             Elements lines;
             if(s->detail==1) for(std::size_t i=0;i<s->summary->contributions.size();++i) {
                 const auto& c=s->summary->contributions[i];
-                auto line=paragraph(c.ticker+tr(" | change ")+number(c.valueChange)+tr(" | contribution ")+rateLabel(c.returnContribution));
+                auto line=paragraph(c.ticker+tr(" | change ")+displayNumber(c.valueChange)+tr(" | contribution ")+rateLabel(c.returnContribution));
                 if(i==static_cast<std::size_t>(s->scroll)) line=line|focus;
                 lines.push_back(line);
             } else for(std::size_t day=0;day<=30;++day) {
-                auto line=paragraph(s->result->values().at(day).date+tr(" | price ")+number(s->result->prices()[static_cast<std::size_t>(s->ticker)].at(day).close)+
-                    tr(" | value ")+number(s->result->values().at(day).close));
+                auto line=paragraph(s->result->values().at(day).date+tr(" | price ")+displayNumber(s->result->prices()[static_cast<std::size_t>(s->ticker)].at(day).close)+
+                    tr(" | value ")+displayNumber(s->result->values().at(day).close));
                 if(day==static_cast<std::size_t>(s->scroll)) line=line|focus;
                 lines.push_back(line);
             }
             body=vbox(std::move(lines))|vscroll_indicator|frame|flex;
         }
-        return vbox({text(tr("What-if Simulator | ")+std::string(s->example ? tr("SYNTHETIC EXAMPLE") : tr("user CSV")))|bold,
+        return vbox({text(tr("What-if Simulator | ")+std::string(s->example ? tr("SYNTHETIC EXAMPLE") : tr("personal data")))|bold,
             text(tr("WHAT-IF ASSUMPTIONS ONLY - NOT A FORECAST"))|color(Color::RGB(136,66,34)),presets->Render()|xframe,
             patterns->Render()|xframe,hbox({tickers->Render()|xframe|flex,text(tr(" Preset %: ")),rate->Render()|size(WIDTH,EQUAL,12)}),
             details->Render(),body|flex,

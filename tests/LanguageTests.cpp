@@ -1,4 +1,5 @@
 #include "Language.hpp"
+#include "ui/Charts.hpp"
 #include "ui/AppTerminal.hpp"
 #include <iostream>
 #include <iomanip>
@@ -27,8 +28,8 @@ void runLanguageTests() {
     go('4');
     check(root->OnEvent(Event::Tab));check(root->OnEvent(Event::ArrowRight));
     const auto target=app.state().comparison->rows.back().summary.after.totalValue;
-    std::ostringstream expected;expected<<std::fixed<<std::setprecision(2)<<target;
-    check(frame().ToString().find(expected.str())!=std::string::npos);
+    const auto expected=ui::displayNumber(target);
+    check(frame().ToString().find(expected)!=std::string::npos);
     go('6');
     check(localizedStatus("Error: x.csv:3: Wrong column count")=="오류: x.csv:3: CSV 열 개수가 잘못되었습니다");
     check(localizedStatus("Missing price for Neutral")=="가격 누락: Neutral");
@@ -46,7 +47,7 @@ void runLanguageTests() {
     check(app.state().revision==revision);
     check(clicked && language()==Language::Korean);
     check(go('4').find("비관")!=std::string::npos);
-    check(frame().ToString().find(expected.str())!=std::string::npos);
+    check(frame().ToString().find(expected)!=std::string::npos);
     check(app.state().currentValuation->totalValue==value);
     std::cout<<"Language: "<<checks<<" checks passed.\n";
 }

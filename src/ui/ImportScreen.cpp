@@ -2,6 +2,7 @@
 #include "ui/Charts.hpp"
 #include "TableImport.hpp"
 #include "Language.hpp"
+#include <algorithm>
 #include <charconv>
 
 namespace risktree::ui {
@@ -10,6 +11,30 @@ struct ImportForm {
     std::string path, date, headerText="1", close, status;
     std::vector<ImportTable> tables;
     std::size_t sheet=0,header=0,row=0,revision=0;
+    // Paths stay native until they are displayed in the UTF-8 terminal.
+    int pane=0, selectedFile=0;
+    std::filesystem::path directory;
+    std::vector<std::filesystem::path> paths;
+    std::vector<std::string> filenames;
+    static std::string displayPath(const std::filesystem::path& path) {
+        auto u8=path.u8string();
+        return {u8.begin(),u8.end()};
+    }
+    void listFiles(const std::filesystem::path& target) {
+        std::vector<std::filesystem::path> next;
+        for(const auto& entry:std::filesystem::directory_iterator(target)) {
+            auto ext=entry.path().extension().string();
+            for(auto& c:ext)if(c>='A' && c<='Z')c+=32;
+            if(entry.is_directory() || (entry.is_regular_file() && (ext==".csv" || ext==".xlsx")))
+                next.push_back(entry.path());
+        }
+        std::sort(next.begin(),next.end());
+        next.insert(next.begin(),target.parent_path());
+        std::vector<std::string> names{"../"};
+        for(std::size_t i=1;i<next.size();++i)
+            names.push_back(displayPath(next[i].filename())+(std::filesystem::is_directory(next[i]) ? "/" : ""));
+        directory=target;paths=std::move(next);filenames=std::move(names);selectedFile=0;pane=1;
+    }
     ColumnMap columns{};
     std::vector<std::string> overrides;
     std::optional<ImportedData> preview;
@@ -47,10 +72,12 @@ ftxui::Component importScreen(AppController& app,std::function<void()> back,
         auto field=Input(&value,hint,opt);inputs.push_back(field);return field;
     };
     auto path=input(s->path,"data/...",[s]{s->invalidate();s->tables.clear();});
-    auto open=button(tr("Open file"),[s,&app] {
-        s->tables.clear();s->invalidate();s->sheet=0;s->tables=openTables(std::filesystem::u8path(s->path));s->selectSheet();
+    auto openFile=[s,&app] {
+        s->tables.clear();s->invalidate();s->sheet=0;s->tables=openTables(std::filesystem::path(std::u8string(s->path.begin(),s->path.end())));s->selectSheet();
         if(s->date.empty() && app.state().historical) s->date=app.state().historical->endDate;
-    });
+    };
+    auto open=button(tr("Open file"),openFile);
+    auto browseFiles=button(tr("Browse"),[s]{s->listFiles(s->directory.empty()?std::filesystem::current_path():s->directory);});
     auto nextSheet=button(tr("Next sheet"),[s]{if(!s->tables.empty()){s->sheet=(s->sheet+1)%s->tables.size();s->selectSheet();}});
     auto mode=button(tr("Switch type"),[s]{s->invalidate();s->kind=s->kind==ImportKind::Holdings ? ImportKind::History : ImportKind::Holdings;});
     auto date=input(s->date,"YYYY-MM-DD",[s]{s->invalidate();});
@@ -73,23 +100,23 @@ ftxui::Component importScreen(AppController& app,std::function<void()> back,
         s->revision=app.state().revision;
         const auto values=s->preview->portfolio.valueSeries(s->preview->history);
         s->status=tr("Holdings")+": "+std::to_string(s->preview->portfolio.size())+"   "+tr("Price history")+": "+std::to_string(s->preview->history.size());
-        if(!values.empty())s->status+="   "+values.back().date+"   "+std::to_string(values.back().close);
+        if(!values.empty())s->status+="   "+values.back().date+"   "+displayNumber(values.back().close);
     });
     auto apply=button(tr("Confirm import"),[s,&app,back]{
         if(!s->preview || s->revision!=app.state().revision)throw std::invalid_argument(tr("Preview first"));
         if(!app.replaceData(s->preview->portfolio,s->preview->history))throw std::runtime_error(app.view().feedback);
         s->invalidate();back();
     });
-    auto cancel=button(tr("Back"),back);
-    auto fileLine=Container::Horizontal({path,open,nextSheet});
+    auto cancel=button(tr("Back"),[s,back]{s->invalidate();back();});
+    auto fileLine=Container::Horizontal({path,browseFiles,open,nextSheet});
     auto metadata=Container::Horizontal({mode,header,date});
     auto mapping=Container::Vertical(mappings);
     auto browse=Container::Horizontal({previous,next,close});
     auto actions=Container::Horizontal({preview,apply,cancel});
     auto layout=Container::Vertical({fileLine,metadata,mapping,browse,actions});
-    return Renderer(layout,[=]{
+    auto form=Renderer(layout,[=]{
         Elements lines{text(tr("Import table"))|bold|color(theme::history),
-            hbox({path->Render()|flex,open->Render(),nextSheet->Render()}),
+            hbox({path->Render()|flex,browseFiles->Render(),open->Render(),nextSheet->Render()}),
             text(s->tables.empty() ? tr("Open file") : s->table().name),
             hbox({mode->Render(),text(s->kind==ImportKind::Holdings ? tr("Replace holdings") : tr("Merge prices")),
                 text("  "+tr("Header row")+" "),header->Render()|size(WIDTH,EQUAL,4),text(tr("Date")+" "),date->Render()|flex})};
@@ -105,5 +132,22 @@ ftxui::Component importScreen(AppController& app,std::function<void()> back,
         lines.push_back(actions->Render());lines.push_back(paragraph(s->status)|color(theme::warning));
         return vbox(std::move(lines))|border;
     });
+    auto choose=[s,openFile] {
+        try {
+            const auto path=s->paths.at(s->selectedFile);
+            if(std::filesystem::is_directory(path))s->listFiles(path);
+            else{s->path=ImportForm::displayPath(path);s->pane=0;openFile();}
+        } catch(const std::exception& e){s->status=localizedStatus(e.what());}
+    };
+    MenuOption option;option.on_enter=choose;
+    auto list=Menu(&s->filenames,&s->selectedFile,option);
+    auto select=button(tr("Open file"),choose);
+    auto done=button(tr("Back"),[s]{s->pane=0;});
+    auto fileActions=Container::Horizontal({select,done});
+    auto picker=Renderer(Container::Vertical({list,fileActions}),[=]{
+        return vbox({text(ImportForm::displayPath(s->directory))|bold,
+            list->Render()|vscroll_indicator|yframe|flex,fileActions->Render(),paragraph(s->status)})|border;
+    });
+    return Container::Tab({form,picker},&s->pane);
 }
 }
