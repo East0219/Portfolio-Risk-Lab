@@ -10,11 +10,34 @@
 #include <string_view>
 #ifdef _WIN32
 #include <io.h>
+#include <windows.h>
 #else
 #include <unistd.h>
 #endif
 namespace risktree {
 namespace {
+#ifdef _WIN32
+// The output code page belongs to the attached console and is shared with the calling shell.
+class ConsoleOutputEncoding {
+public:
+    ConsoleOutputEncoding() {
+        DWORD mode;
+        if (!GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &mode) &&
+            !GetConsoleMode(GetStdHandle(STD_ERROR_HANDLE), &mode)) return;
+        const UINT previous = GetConsoleOutputCP();
+        if (previous && previous != CP_UTF8 && SetConsoleOutputCP(CP_UTF8)) previous_ = previous;
+    }
+    ~ConsoleOutputEncoding() {
+        if (previous_) {
+            std::fflush(stdout);
+            std::fflush(stderr);
+            SetConsoleOutputCP(previous_);
+        }
+    }
+private:
+    UINT previous_ = 0;
+};
+#endif
 std::string number(double value) { std::ostringstream s;s<<std::fixed<<std::setprecision(2)<<value;return s.str(); }
 }
 AppController::AppController() { if(!resetDemo()) throw std::runtime_error(feedback_); }
@@ -129,6 +152,9 @@ AppView AppController::view() const {
     return v;
 }
 int AppController::run(int argc,char* argv[]) {
+#ifdef _WIN32
+    ConsoleOutputEncoding encoding;
+#endif
     try {
         if(argc==2 && std::string_view(argv[1])=="--help") {
             std::cout<<tr("RiskTree | Usage: risktree [--help|--demo]\n")
