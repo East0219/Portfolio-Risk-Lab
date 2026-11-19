@@ -1,4 +1,4 @@
-﻿#include "CsvStorage.hpp"
+#include "CsvStorage.hpp"
 #include <charconv>
 #include <cmath>
 #include <fstream>
@@ -109,6 +109,7 @@ void save(const std::filesystem::path& path, Write write) {
     if (!output) throw CsvError(path.string() + ": close/write failed");
 }
 } // namespace
+std::vector<std::string> CsvStorage::parseRow(const std::string& line) { return fields(line); }
 Portfolio CsvStorage::readPortfolio(std::istream& input, const std::string& source) {
     Portfolio result;
     readRows(input, source, {"ticker", "quantity", "average_cost"}, [&](const auto& row) {

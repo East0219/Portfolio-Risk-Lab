@@ -8,6 +8,7 @@
 #include <string>
 
 void runPortfolioTests();
+void runTableImportTests();
 void runCsvTests();
 void runLinearRiskTests();
 void runSegmentTreeTests();
@@ -122,6 +123,7 @@ int main() {
                   << "Core and app routing tests follow; detailed screen features remain separate.\n";
         runLanguageTests();
         risktree::setLanguage(risktree::Language::English);
+        runTableImportTests();
         runPortfolioTests();
         runCsvTests();
         runLinearRiskTests();
