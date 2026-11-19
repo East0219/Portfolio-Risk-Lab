@@ -39,31 +39,33 @@ ftxui::Element DashboardScreen::render(int width, bool byClass) const {
         signedRate(tr("Period return: "),history.returnRate),
         paragraph(tr("Historical MDD: ")+displayNumber(history.risk.maxDrawdown*100)+"%"),
         paragraph(history.drawdownPeakDate+" -> "+history.drawdownTroughDate)};
+    auto card=[](std::string label,Elements metrics){
+        metrics.insert(metrics.begin(),text(" "+label)|bold|color(theme::history));
+        return vbox(std::move(metrics))|bgcolor(theme::paper)|flex;
+    };
     if(width>=74) {
-        Elements cards;
-        cards.push_back(window(text(tr("Valuation")),vbox({summary[1],summary[2]}))|flex);
-        cards.push_back(window(text(tr("Performance")),vbox({summary[3],summary[4]}))|flex);
-        cards.push_back(window(text(tr("Risk")),vbox({summary[6],summary[7]}))|flex);
-        content.push_back(hbox(std::move(cards)));
+        content.push_back(hbox({card(tr("Valuation"),{summary[1]|bold,summary[2]}),text(" "),
+            card(tr("Performance"),{summary[3]|bold,summary[4]}),text(" "),
+            card(tr("Risk"),{summary[6]|bold,summary[7]})}));
         content.push_back(hbox({summary[0],filler(),summary[5]}));
-    } else content.push_back(window(text(tr("Portfolio summary")),vbox(std::move(summary))));
-    const int columns=std::clamp((width>=74 ? width-35 : width)-4,4,120),pixels=columns,rows=7;
+    } else {
+        content.push_back(hbox({card(tr("Valuation"),{summary[1]|bold,summary[2]}),text(" "),
+            card(tr("Performance"),{summary[3],summary[4]})}));
+        content.push_back(hbox({summary[6],text("  "),summary[5]}));
+        content.push_back(hbox({summary[0],text("  "),summary[7]}));
+    }
+    const int side=width>=100 ? 32 : 25;
+    const int columns=std::clamp((width>=74 ? width-side : width)-4,4,180),pixels=columns,rows=9;
     LineChart chart(pixels,rows);
     const double low=history.risk.minPrice,high=history.risk.maxPrice,span=high-low;
-    int previousX=0,previousY=0;
-    for(std::size_t i=0;i<state.valueCurve.size();++i) {
-        const int x=state.valueCurve.size()==1 ? (pixels-1)/2 : static_cast<int>(std::lround(
-            static_cast<double>(i)/static_cast<double>(state.valueCurve.size()-1)*(pixels-1)));
-        const double relative=span>0 ? (state.valueCurve[i].close-low)/span : 0.5;
-        const int y=static_cast<int>(std::lround((1-std::clamp(relative,0.0,1.0))*(rows-1)));
-        if(i) chart.line(previousX,previousY,x,y,theme::history);
-        if(state.valueCurve.size()==1) chart.mark(x,y,"─",theme::history);
-        previousX=x;previousY=y;
-    }
+    std::vector<LineChart::Sample> trace;
+    for(const auto& point:state.valueCurve)
+        trace.push_back({span>0 ? (point.close-low)/span : 0.5,theme::history});
+    chart.curve(trace,true);
     auto historyPanel=window(text(tr("Historical value")),vbox({chart.render(),
         paragraph(history.startDate+" -> "+history.endDate),
         paragraph(tr("Scale: ")+displayNumber(low)+" .. "+displayNumber(high)),
-        paragraph(tr("Fixed holdings; x = observation order, y = portfolio value"))}));
+        text(tr("Period return: ")+displayNumber(history.returnRate*100)+"%")|bold}));
     struct Slice {std::string label; double value;};
     std::vector<Slice> slices;
     for(const auto& item:valuation.positions) {
@@ -86,15 +88,22 @@ ftxui::Element DashboardScreen::render(int width, bool byClass) const {
     }
     auto allocation=window(text(byClass ? tr("Allocation by asset class") : tr("Allocation by holding")),
         vbox({allocationRing(boundaries,palette,displayNumber(valuation.totalValue))|hcenter,vbox(std::move(legend))}));
-    content.push_back(width>=74 ? hbox({allocation|size(WIDTH,EQUAL,35),historyPanel|flex}) : vbox({allocation,historyPanel}));
-    auto holdingRow=[](const std::string& ticker,const std::string& value,const std::string& weight) {
-        return hbox({text(ticker)|flex,hbox({filler(),text(value)})|size(WIDTH,EQUAL,20),
-            hbox({filler(),text(weight)})|size(WIDTH,EQUAL,12)});
+    content.push_back(width>=74 ? hbox({allocation|size(WIDTH,EQUAL,side),historyPanel|flex}) : vbox({historyPanel,allocation}));
+    auto holdingRow=[width](std::string ticker,std::string price,std::string pnl,std::string value,std::string weight) {
+        auto numeric=[](std::string label,int columns){
+            return hbox({filler(),text(std::move(label))})|size(WIDTH,EQUAL,columns);
+        };
+        Elements cells{text(std::move(ticker))|flex};
+        if(width>=74)cells.push_back(numeric(std::move(price),14));
+        cells.push_back(numeric(std::move(pnl),14));
+        cells.push_back(numeric(std::move(value),17));
+        cells.push_back(numeric(std::move(weight),10));
+        return hbox(std::move(cells));
     };
-    Elements holdings{holdingRow(tr("Ticker"),tr("Valuation"),tr("Allocation"))|bold,separator()};
-    for(const auto& position:valuation.positions)
-        holdings.push_back(holdingRow(position.position.ticker,displayNumber(position.marketValue),
-            displayNumber(position.weight*100)+"%"));
+    Elements holdings{holdingRow(tr("Ticker"),tr("Close"),tr("Cost P/L"),tr("Valuation"),tr("Allocation"))|bold,separator()};
+    for(const auto& p:valuation.positions)
+        holdings.push_back(holdingRow(p.position.ticker,displayNumber(p.currentPrice),displayNumber(p.profitLoss),
+            displayNumber(p.marketValue),displayNumber(p.weight*100)+"%"));
     content.push_back(window(text(tr("Holdings / weights")),vbox(std::move(holdings))));
     content.push_back(paragraph(tr("PgUp/PgDn or Home/End scroll. Fixed quantities; no fees/taxes/dividends.")));
     return vbox(std::move(content))|bgcolor(theme::card);

@@ -39,6 +39,19 @@ private:
     UINT previous_ = 0;
 };
 #endif
+void revisePrice(std::vector<PriceSeries>& history,std::string_view ticker,const std::string& date,std::optional<double> close) {
+    auto series = std::find_if(history.begin(), history.end(), [&](const auto& item){ return item.ticker() == ticker; });
+    if (series == history.end()) throw std::invalid_argument(tr("Select a holding"));
+    auto points = series->points();
+    auto day = std::lower_bound(points.begin(), points.end(), date,
+        [](const PricePoint& point, const std::string& key){ return point.date < key; });
+    if (day != points.end() && day->date == date) {
+        if (close) day->close = *close;
+        else points.erase(day);
+    } else if (close) points.insert(day, {date, *close});
+    else throw std::invalid_argument(tr("Date does not exist"));
+    *series = PriceSeries(std::string(ticker), std::move(points));
+}
 std::string number(double value) { std::ostringstream s;s<<std::fixed<<std::setprecision(2)<<value;return s.str(); }
 }
 AppController::AppController() { if(!resetDemo()) throw std::runtime_error(feedback_); }
@@ -77,17 +90,7 @@ bool AppController::loadData(const std::filesystem::path& holdings,const std::fi
 bool AppController::editPrice(std::string_view ticker, std::string date, std::optional<double> close) {
     try {
         auto history = state_.history;
-        auto series = std::find_if(history.begin(), history.end(), [&](const auto& item){ return item.ticker() == ticker; });
-        if (series == history.end()) throw std::invalid_argument(tr("Select a holding"));
-        auto points = series->points();
-        auto day = std::lower_bound(points.begin(), points.end(), date,
-            [](const PricePoint& point, const std::string& key){ return point.date < key; });
-        if (day != points.end() && day->date == date) {
-            if (close) day->close = *close;
-            else points.erase(day);
-        } else if (close) points.insert(day, {date, *close});
-        else throw std::invalid_argument(tr("Date does not exist"));
-        *series = PriceSeries(std::string(ticker), std::move(points));
+        revisePrice(history,ticker,date,close);
         if (!replaceData(state_.portfolio, std::move(history), state_.exampleData)) return false;
         feedback_ = tr("Price history updated");
         return true;
@@ -107,9 +110,18 @@ bool AppController::addPosition(Position position, std::optional<PricePoint> fir
         feedback_="Position added";return true;
     } catch(const std::exception& e) { feedback_="Error: "+std::string(e.what());return false; }
 }
-bool AppController::updatePosition(std::string_view ticker,Position replacement) {
-    try { auto next=state_.portfolio;next.update(ticker,std::move(replacement));
-        if(!replaceData(std::move(next),state_.history,state_.exampleData)) return false;
+bool AppController::updatePosition(std::string_view ticker,Position replacement,std::optional<PricePoint> quote) {
+    try {
+        auto next=state_.portfolio;
+        next.update(ticker,replacement);
+        auto history=state_.history;
+        if(replacement.ticker!=ticker) {
+            const auto source=std::find_if(history.begin(),history.end(),[&](const auto& s){return s.ticker()==ticker;});
+            const auto dest=std::find_if(history.begin(),history.end(),[&](const auto& s){return s.ticker()==replacement.ticker;});
+            if(source!=history.end() && dest==history.end()) *source=PriceSeries(replacement.ticker,source->points());
+        }
+        if(quote)revisePrice(history,replacement.ticker,quote->date,quote->close);
+        if(!replaceData(std::move(next),std::move(history),state_.exampleData))return false;
         feedback_="Position changed";return true;
     } catch(const std::exception& e) { feedback_="Error: "+std::string(e.what());return false; }
 }

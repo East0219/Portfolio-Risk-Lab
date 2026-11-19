@@ -90,14 +90,10 @@ Component ScenarioComparisonScreen::component(std::function<Dimensions()> dimens
             auto ink=seriesColor(row.name);
             table.push_back(metricRow({tr(row.name),displayNumber(m.after.totalValue),displayNumber(m.after.profitLoss),
                 displayNumber(m.valueChange),rate(m.returnRate),rate(m.risk.maxDrawdown)},ink,width));
-            int lastX=0,lastY=0;
-            for(std::size_t i=0;i<row.curve.size();++i) {
-                const int x=static_cast<int>(std::lround(double(i)*(width-1)/(row.curve.size()-1)));
-                const double ratio=high>low ? (row.curve[i].close-low)/(high-low) : 0.5;
-                const int y=static_cast<int>(std::lround((1-ratio)*(height-1)));
-                if(i) chart.line(lastX,lastY,x,y,ink);
-                lastX=x;lastY=y;
-            }
+            std::vector<LineChart::Sample> samples;
+            for(const auto& point:row.curve)
+                samples.push_back({high>low ? (point.close-low)/(high-low) : 0.5,ink});
+            chart.curve(samples);
         }
         Elements items;
         for(std::size_t i=0;i<selected.summary.contributions.size();++i) {

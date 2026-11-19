@@ -95,6 +95,11 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
         }
     };
     MenuOption option=MenuOption::Horizontal();
+    option.entries_option.animated_colors={};
+    option.entries_option.transform=[](const EntryState& e) {
+        auto label=text(" "+e.label+" ");
+        return label|color(e.active ? theme::card : theme::ink)|bgcolor(e.active ? theme::ink : theme::paper);
+    };
     option.on_change=[fields,select]() mutable {select(fields->selected);};
     auto menu=Menu(menuLabels({"1 Home","2 Portfolio","3 History","4 What-if","5 Compare","6 Settings"}),&fields->selected,option);
     fields->navigation=menu;
@@ -107,22 +112,21 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
         if(fields->page) body=pages->Render();
         else {
             auto actions=controller.screen()==AppScreen::Dashboard
-                ? hbox({text(fields->viewport.byClass ? tr("[ Asset classes / a ]") : tr("[ Holdings / a ]"))|reflect(fields->viewport.allocationButton),
-                        text("  "),text(tr("[ Open What-if / w ]"))|reflect(fields->viewport.simulatorButton)}) : text("");
+                ? hbox({text(tr(" Edit holdings "))|bold|color(theme::card)|bgcolor(theme::history)|reflect(fields->viewport.editButton),
+                        text(" "),text(tr(" CSV / Excel "))|bold|color(theme::history)|bgcolor(theme::grid)|reflect(fields->viewport.importButton),
+                        filler(),text(fields->viewport.byClass ? tr("[ Asset classes / a ]") : tr("[ Holdings / a ]"))|reflect(fields->viewport.allocationButton),
+                        text(tr("What-if")+" W")|reflect(fields->viewport.simulatorButton)}) : text("");
             if(controller.screen()==AppScreen::Help) {
                 actions=hbox({text(tr("Language")+" (L): "),languageControl->Render(),text(language()==Language::Korean ? "  현재: 한국어" : "  Current: English")});
             }
             body=vbox({actions,renderAppView(controller,d.dimx,d.dimy,&fields->viewport)|flex,
                 hbox({text(tr("1-6 screens | Tab focus | PgUp/PgDn scroll | q exit"))|flex,exit->Render()})})|border;
         }
-        return vbox({menu->Render()|xframe,body|flex})|color(theme::ink)|bgcolor(theme::paper);
+        auto brand=d.dimx>=90 ? text(" RISKTREE  ")|bold|color(theme::card)|bgcolor(theme::ink) : text("");
+        return vbox({hbox({brand,menu->Render()|xframe|flex}),body|flex})|color(theme::ink)|bgcolor(theme::paper);
     });
-    return CatchEvent(renderer,[&,fields,select,menu,pages,exit,switchLanguage,toggleLanguage,onExit,editor,historical,whatIf](Event event) mutable {
-        if(fields->page==1 && editor.pending()) {
-            if(event==Event::Return) editor.confirm();
-            else if(event==Event::Escape) editor.cancel();
-            return true;
-        }
+    return CatchEvent(renderer,[&,fields,select,menu,pages,exit,switchLanguage,toggleLanguage,onExit,editor,historical,whatIf,portfolioPane](Event event) mutable {
+        if(fields->page==1 && editor.pending())return portfolioPane->OnEvent(event);
         const bool typing=fields->page==1 ? editor.typing() : fields->page==2 ? historical.typing() :
             fields->page==3 && whatIf.typing();
         if(event==Event::Escape) {select(0);menu->TakeFocus();return true;}
@@ -150,6 +154,14 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
         }
         const bool click=event.is_mouse() && event.mouse().button==Mouse::Left && event.mouse().motion==Mouse::Pressed;
         if(controller.screen()==AppScreen::Dashboard) {
+            const bool edit=event==Event::Character('e') || (click && fields->viewport.editButton.Contain(event.mouse().x,event.mouse().y));
+            const bool import=event==Event::Character('i') || (click && fields->viewport.importButton.Contain(event.mouse().x,event.mouse().y));
+            if(edit || import) {
+                select(1);
+                if(import)editor.openImport();
+                pages->TakeFocus();
+                return true;
+            }
             if((!typing && event==Event::Character('a')) || (click && fields->viewport.allocationButton.Contain(event.mouse().x,event.mouse().y))) {
                 fields->viewport.byClass=!fields->viewport.byClass;
                 fields->viewport.position=0;return true;

@@ -64,7 +64,7 @@ ftxui::Component importScreen(AppController& app,std::function<void()> back,
     using namespace ftxui;
     auto s=std::make_shared<ImportForm>();
     auto button=[s](std::string& label, std::function<void()> fn) {
-        return Button(&label,[s,fn]{try {fn();} catch(const std::exception& e){s->preview.reset();s->status=localizedStatus(e.what());}},ButtonOption::Ascii());
+        return Button(&label,[s,fn]{try {fn();} catch(const std::exception& e){s->preview.reset();s->status=localizedStatus(e.what());}},actionStyle());
     };
     InputOption single;single.multiline=false;
     auto input=[&](std::string& value,const char* hint,std::function<void()> change) {
@@ -78,7 +78,8 @@ ftxui::Component importScreen(AppController& app,std::function<void()> back,
     };
     auto open=button(tr("Open file"),openFile);
     auto browseFiles=button(tr("Browse"),[s]{s->listFiles(s->directory.empty()?std::filesystem::current_path():s->directory);});
-    auto nextSheet=button(tr("Next sheet"),[s]{if(!s->tables.empty()){s->sheet=(s->sheet+1)%s->tables.size();s->selectSheet();}});
+    auto sheetButton=button(tr("Next sheet"),[s]{if(!s->tables.empty()){s->sheet=(s->sheet+1)%s->tables.size();s->selectSheet();}});
+    auto nextSheet=Maybe(sheetButton,[s]{return s->tables.size()>1;});
     auto mode=button(tr("Switch type"),[s]{s->invalidate();s->kind=s->kind==ImportKind::Holdings ? ImportKind::History : ImportKind::Holdings;});
     auto date=input(s->date,"YYYY-MM-DD",[s]{s->invalidate();});
     auto header=input(s->headerText,"1",[s]{s->invalidate();if(!s->tables.empty())try{s->selectHeader();}catch(const std::exception& e){s->status=e.what();}});
@@ -113,13 +114,25 @@ ftxui::Component importScreen(AppController& app,std::function<void()> back,
     auto mapping=Container::Vertical(mappings);
     auto browse=Container::Horizontal({previous,next,close});
     auto actions=Container::Horizontal({preview,apply,cancel});
-    auto layout=Container::Vertical({fileLine,metadata,mapping,browse,actions});
+    auto config=Maybe(Container::Vertical({metadata,mapping,browse,actions}),[s]{return !s->tables.empty();});
+    auto closeLanding=button(tr("Back"),back);
+    auto landing=Maybe(closeLanding,[s]{return s->tables.empty();});
+    auto layout=Container::Vertical({fileLine,config,landing});
     auto form=Renderer(layout,[=]{
+        if(s->tables.empty()) {
+            return vbox({text(tr("Import table")+"   CSV / XLSX")|bold|color(theme::history),separator(),
+                paragraph(tr("Choose a file or enter its path.")),
+                hbox({path->Render()|bgcolor(theme::paper)|flex,browseFiles->Render(),open->Render()}),
+                text(""),paragraph(tr("Holdings: ticker, quantity, average cost, close")),
+                paragraph(tr("Price history: ticker, date, close")),text(""),
+                paragraph(s->status)|color(theme::warning),landing->Render()})|border|bgcolor(theme::card);
+        }
         Elements lines{text(tr("Import table"))|bold|color(theme::history),
             hbox({path->Render()|flex,browseFiles->Render(),open->Render(),nextSheet->Render()}),
             text(s->tables.empty() ? tr("Open file") : s->table().name),
             hbox({mode->Render(),text(s->kind==ImportKind::Holdings ? tr("Replace holdings") : tr("Merge prices")),
                 text("  "+tr("Header row")+" "),header->Render()|size(WIDTH,EQUAL,4),text(tr("Date")+" "),date->Render()|flex})};
+        lines.push_back(hbox({text(tr("Field"))|size(WIDTH,EQUAL,18),text(tr("Source column"))|size(WIDTH,EQUAL,18),text(tr("Row value"))})|bold);
         for(std::size_t i=0;i<fieldCount;++i) {
             auto name=std::string("—");
             if(!s->tables.empty() && s->columns[i]>=0)name=s->table().rows[s->header][s->columns[i]];

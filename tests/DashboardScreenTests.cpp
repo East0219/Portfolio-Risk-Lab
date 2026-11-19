@@ -38,12 +38,14 @@ void runDashboardTests() {
         check(state.currentValuation->positions[i].weight==expected.positions[i].weight);
     }
     LineChart trace(4,4);
-    trace.line(0,0,1,0,theme::history);
-    trace.line(1,0,1,3,theme::history);
-    trace.line(1,3,3,0,theme::history);
+    trace.curve({{0.1,theme::history},{0.8,theme::history},{1.0,theme::history}},true);
     auto traceFrame=Screen::Create(Dimension::Fixed(4),Dimension::Fixed(4));
     Render(traceFrame,trace.render());
-    check(traceFrame.CellAt(1,1).character=="│" && traceFrame.CellAt(1,3).character=="╰");
+    for(int x=0;x<4;++x){
+        bool painted=false;
+        for(int y=0;y<4;++y) painted|=traceFrame.CellAt(x,y).character!=" ";
+        check(painted);
+    }
     const auto text=draw(dashboard);
     for(const auto& label:{"Dashboard","Total value: 46.00","Total cost: 36.00","Total P/L: GAIN +10.00",
         "Return(cost): GAIN +27.78%","Period return: GAIN +15.00%","Historical value","52.17%","47.83%"})
