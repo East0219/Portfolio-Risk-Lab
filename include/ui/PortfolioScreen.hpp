@@ -5,7 +5,7 @@
 #include <memory>
 namespace risktree::ui {
 struct PortfolioForm { std::string ticker,quantity,averageCost,assetClass{},date{},close{}; };
-enum class PortfolioAction { Add, Change, Delete, Save, Load, New, SetPrice, DeletePrice };
+enum class PortfolioAction { Add, Change, Delete, Save, Load, Demo, New, SetPrice, DeletePrice };
 // UI input/confirmation only; Portfolio and AppController own financial logic.
 class PortfolioScreen {
 public:

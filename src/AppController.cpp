@@ -67,7 +67,7 @@ bool AppController::replaceData(Portfolio portfolio,std::vector<PriceSeries> his
             next.comparison=ScenarioComparator::compare(next.scenarios);
         }
         next.revision=state_.revision+1;
-        state_=std::move(next);feedback_=example ? "Loaded synthetic example data" : "CSV data loaded";return true;
+        state_=std::move(next);feedback_=example ? "Loaded synthetic example data" : "Portfolio updated";return true;
     } catch(const std::exception& error) { feedback_="Error: "+std::string(error.what());return false; }
 }
 bool AppController::loadData(const std::filesystem::path& holdings,const std::filesystem::path& prices) {
@@ -143,7 +143,7 @@ bool AppController::resetDemo() {
 AppView AppController::view() const {
     static const char* titles[]={"Dashboard","Portfolio","Historical Analysis","What-if Simulator","Scenario Comparison","Help / Exit"};
     AppView v{tr(titles[static_cast<int>(screen_)]),{},localizedStatus(feedback_)};
-    v.lines.push_back(state_.exampleData ? tr("SYNTHETIC EXAMPLE DATA - not real market prices") : tr("User CSV data - supplied offline"));
+    v.lines.push_back(state_.exampleData ? tr("SYNTHETIC EXAMPLE DATA - not real market prices") : tr("Personal portfolio data"));
     if(screen_==AppScreen::Help) {
         v.lines.insert(v.lines.end(),{tr("1-6: switch screens when not typing | arrows: menu | Tab: focus"), tr("h / ?: help | Esc: Dashboard | q / Ctrl-C: exit"),
             tr("PageUp/PageDown: scroll content | Home/End: first/last content (outside CSV inputs)"),

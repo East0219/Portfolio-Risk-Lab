@@ -2,9 +2,26 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <iomanip>
+#include <sstream>
 
 namespace risktree::ui {
 using namespace ftxui;
+std::string displayNumber(double value) {
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    const double magnitude=std::abs(value);
+    if(magnitude>=1e15 || (magnitude!=0 && magnitude<0.005)) {
+        out<<std::scientific<<std::setprecision(2)<<value;
+        return out.str();
+    }
+    out<<std::fixed<<std::setprecision(2)<<value;
+    auto number=out.str();
+    const std::size_t sign=number.starts_with('-') ? 1 : 0;
+    for(auto end=number.find('.');end!=number.npos && end>sign+3;end-=3)
+        number.insert(end-3,1,',');
+    return number;
+}
 LineChart::LineChart(int width,int height):width_(width),height_(height),cells_(width*height) {}
 
 void LineChart::line(int x,int y,int endX,int endY,Color ink) {

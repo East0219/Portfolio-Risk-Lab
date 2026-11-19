@@ -107,10 +107,39 @@ void runPortfolioScreenTests() {
     component->OnEvent(Event::Tab);check(editor.typing());
     component->OnEvent(Event::Character('q'));check(!back);
     auto canvas=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(canvas,component->Render());
-    check(canvas.ToString().find("Portfolio editor")!=std::string::npos && canvas.ToString().find("Save CSV")!=std::string::npos);
+    check(canvas.ToString().find("Portfolio editor")!=std::string::npos && canvas.ToString().find("Manage files")!=std::string::npos);
     app.selectScreen(1);auto root=makeAppComponent(app,[]{},[]{return Dimensions{80,20};});root->TakeFocus();
     auto modal=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(modal,root->Render());
     check(modal.ToString().find("Portfolio editor")!=std::string::npos);
     check(root->OnEvent(Event::Escape));check(app.screen()==AppScreen::Dashboard);
+    // Exercise the complete import route through the same controls used by a terminal mouse.
+    for(const int width:{64,100}) {
+        AppController imported;
+        imported.selectScreen(1);
+        auto ui=makeAppComponent(imported,[]{},[=]{return Dimensions{width,20};});
+        ui->TakeFocus();
+        auto clickLabel=[&](std::string label) {
+            auto frame=Screen::Create(Dimension::Fixed(width),Dimension::Fixed(20));
+            Render(frame,ui->Render());
+            for(int y=0;y<20;++y)for(int x=0;x+static_cast<int>(label.size())<=width;++x) {
+                std::size_t i=0;
+                while(i<label.size() && frame.CellAt(x+static_cast<int>(i),y).character==label.substr(i,1))++i;
+                if(i!=label.size())continue;
+                Mouse mouse;mouse.x=x;mouse.y=y;mouse.button=Mouse::Left;mouse.motion=Mouse::Pressed;
+                ui->OnEvent(Event::Mouse("",mouse));mouse.motion=Mouse::Released;
+                ui->OnEvent(Event::Mouse("",mouse));return;
+            }
+            throw std::runtime_error("Missing import control "+label+" at width "+std::to_string(width));
+        };
+        clickLabel("Import table");clickLabel("data/...");
+        for(char c:std::string("data/example_broker.xlsx"))ui->OnEvent(Event::Character(c));
+        clickLabel("Open file");clickLabel("Preview");
+        check(imported.state().exampleData);
+        clickLabel("Confirm import");
+        check(!imported.state().exampleData && imported.state().historical->endValue==140540);
+        clickLabel("Import table");clickLabel("Next sheet");clickLabel("Switch type");
+        clickLabel("Preview");clickLabel("Confirm import");
+        check(imported.state().historical->endDate=="2026-03-02" && imported.state().historical->endValue==142546);
+    }
     std::cout<<"PortfolioScreen: "<<checks<<" checks passed.\n";
 }

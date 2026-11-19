@@ -10,16 +10,9 @@
 namespace risktree::ui {
 using namespace ftxui;
 namespace {
-std::string amount(double value) {
-    std::ostringstream out;
-    if(std::abs(value)>=1e9) out<<std::scientific;
-    else out<<std::fixed;
-    out<<std::setprecision(2)<<value;
-    return out.str();
-}
 std::string rate(double fraction) {
-    if(std::abs(fraction)>std::numeric_limits<double>::max()/100) return amount(fraction)+"x";
-    return amount(fraction*100)+"%";
+    if(std::abs(fraction)>std::numeric_limits<double>::max()/100) return displayNumber(fraction)+"x";
+    return displayNumber(fraction*100)+"%";
 }
 Color seriesColor(const std::string& name) {
     if(name=="Neutral") return theme::ink;
@@ -95,8 +88,8 @@ Component ScenarioComparisonScreen::component(std::function<Dimensions()> dimens
         for(const auto& row:comparison.rows) {
             const auto& m=row.summary;
             auto ink=seriesColor(row.name);
-            table.push_back(metricRow({tr(row.name),amount(m.after.totalValue),amount(m.after.profitLoss),
-                amount(m.valueChange),rate(m.returnRate),rate(m.risk.maxDrawdown)},ink,width));
+            table.push_back(metricRow({tr(row.name),displayNumber(m.after.totalValue),displayNumber(m.after.profitLoss),
+                displayNumber(m.valueChange),rate(m.returnRate),rate(m.risk.maxDrawdown)},ink,width));
             int lastX=0,lastY=0;
             for(std::size_t i=0;i<row.curve.size();++i) {
                 const int x=static_cast<int>(std::lround(double(i)*(width-1)/(row.curve.size()-1)));
@@ -109,14 +102,14 @@ Component ScenarioComparisonScreen::component(std::function<Dimensions()> dimens
         Elements items;
         for(std::size_t i=0;i<selected.summary.contributions.size();++i) {
             const auto& c=selected.summary.contributions[i];
-            auto item=text(c.ticker+"    "+amount(c.valueChange)+"    "+rate(c.returnContribution));
+            auto item=text(c.ticker+"    "+displayNumber(c.valueChange)+"    "+rate(c.returnContribution));
             items.push_back(static_cast<int>(i)==s->scroll ? item|focus : item);
         }
         return vbox({text(tr("Scenario Comparison  |  30-day assumptions"))|bold,
             hbox({text(tr("Base ")),previous->Render(),text(" "+comparison.dates.front()+" "),next->Render(),
-                text(s->app.state().exampleData ? tr("   Synthetic example") : tr("   User CSV"))}),
+                text(s->app.state().exampleData ? tr("   Synthetic example") : tr("   Personal data"))}),
             vbox(std::move(table)),chart.render(),
-            text(tr("Value in portfolio currency   ")+amount(low)+" .. "+amount(high)+tr("   |   End ")+comparison.dates.back()),
+            text(tr("Value in portfolio currency   ")+displayNumber(low)+" .. "+displayNumber(high)+tr("   |   End ")+comparison.dates.back()),
             hbox({text(tr("Contributions   ")),scenarios->Render()}),
             vbox(std::move(items))|vscroll_indicator|yframe|flex,
             text(s->error.empty() ? tr("Tab: date / scenario   |   PgUp/PgDn: contributions") : localizedStatus(s->error))})|bgcolor(theme::card)|border;

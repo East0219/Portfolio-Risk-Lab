@@ -8,9 +8,6 @@
 #include <sstream>
 #include <stdexcept>
 namespace risktree::ui {
-namespace {
-std::string number(double value) {std::ostringstream s;s.imbue(std::locale::classic());s<<std::fixed<<std::setprecision(2)<<value;return s.str();}
-}
 struct HistoricalAnalysisScreen::Impl {
     explicit Impl(const AppController& app):app(app) {}
     const AppController& app;
@@ -93,11 +90,11 @@ ftxui::Element HistoricalAnalysisScreen::render(int width,int height) const {
     }
     return vbox({
         text(tr("Actual: ")+r.startDate+" -> "+r.endDate),
-        text(tr("Value ")+number(r.startValue)+" -> "+number(r.endValue)+tr(" | Return ")+number(r.returnRate*100)+"%")|
+        text(tr("Value ")+displayNumber(r.startValue)+" -> "+displayNumber(r.endValue)+tr(" | Return ")+displayNumber(r.returnRate*100)+"%")|
             color(r.returnRate<0 ? theme::loss : theme::gain),
-        text(tr("Max ")+number(r.risk.maxPrice)+" @ "+r.maxDate+tr(" | Min ")+number(r.risk.minPrice)+" @ "+r.minDate),
-        text(tr("MDD ")+number(r.risk.maxDrawdown*100)+"% | "+r.drawdownPeakDate+" -> "+r.drawdownTroughDate),
-        text(tr("Chart scale: ")+number(r.risk.minPrice)+" .. "+number(r.risk.maxPrice)),
+        text(tr("Max ")+displayNumber(r.risk.maxPrice)+" @ "+r.maxDate+tr(" | Min ")+displayNumber(r.risk.minPrice)+" @ "+r.minDate),
+        text(tr("MDD ")+displayNumber(r.risk.maxDrawdown*100)+"% | "+r.drawdownPeakDate+" -> "+r.drawdownTroughDate),
+        text(tr("Chart scale: ")+displayNumber(r.risk.minPrice)+" .. "+displayNumber(r.risk.maxPrice)),
         chart.render(),text(markers),
         text(r.risk.maxDrawdown>0 ? tr("Red: MDD path | P peak, T trough (* same column)") : tr("No drawdown; no peak/trough markers"))});
 }
@@ -117,7 +114,7 @@ ftxui::Component HistoricalAnalysisScreen::component(std::function<void()> back,
     auto layout=Container::Vertical({first,last,buttons});
     auto renderer=Renderer(layout,[s,self,first,last,buttons,dimensions] {
         const auto size=dimensions();
-        return vbox({text(s->example ? tr("Historical Analysis | SYNTHETIC EXAMPLE") : tr("Historical Analysis | user CSV"))|bold,
+        return vbox({text(s->example ? tr("Historical Analysis | SYNTHETIC EXAMPLE") : tr("Historical Analysis | personal data"))|bold,
             hbox({text(tr("Start ")),first->Render(),text(tr(" End ")),last->Render()}),buttons->Render(),
             self.render(size.dimx,size.dimy),paragraph(localizedStatus(s->feedback))|color(theme::warning),
             text(tr("Dates update on edit | Tab focus | Enter Apply | Esc/Back return"))})|border;

@@ -51,23 +51,17 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
         std::size_t scenarioRevision=0;
         ContentViewport viewport;
         std::weak_ptr<ComponentBase> navigation;
-        std::string holdings="data/sample_portfolio.csv",prices="data/sample_prices.csv";
     };
     auto fields=std::make_shared<Fields>();
     fields->selected=static_cast<int>(controller.screen());
-    auto holdingInput=Input(&fields->holdings,&tr("Holdings CSV"));
-    auto priceInput=Input(&fields->prices,&tr("Prices CSV"));
-    auto load=Button(&tr("Load CSV"),[&,fields]{controller.loadData(fields->holdings,fields->prices);fields->viewport.position=0;});
-    auto demo=Button(&tr("Restore example"),[&,fields]{controller.resetDemo();fields->viewport.position=0;});
     auto toggleLanguage=[fields]{
         setLanguage(language()==Language::Korean ? Language::English : Language::Korean);
         fields->viewport.position=0;
     };
     auto switchLanguage=Button("한국어 / English",toggleLanguage,ButtonOption::Ascii());
-    auto exit=Button(&tr("Exit"),onExit);
-    auto buttons=Container::Horizontal({load,demo,exit});
+    auto exit=Button(&tr("Exit"),onExit,ButtonOption::Ascii());
     auto languageControl=Maybe(switchLanguage,[fields]{return fields->selected==5;});
-    auto general=Container::Vertical({holdingInput,priceInput,buttons,languageControl});
+    auto general=Container::Vertical({languageControl,exit});
     PortfolioScreen editor(controller);
     HistoricalAnalysisScreen historical(controller);
     WhatIfScreen whatIf(controller);
@@ -106,7 +100,7 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
     fields->navigation=menu;
     select(fields->selected);
     auto layout=Container::Vertical({menu,pages});
-    auto renderer=Renderer(layout,[&,fields,menu,pages,holdingInput,priceInput,buttons,languageControl,dimensions]{
+    auto renderer=Renderer(layout,[&,fields,menu,pages,exit,languageControl,dimensions]{
         const auto d=dimensions();
         if(d.dimx<64 || d.dimy<20) return renderAppView(controller,d.dimx,d.dimy);
         Element body;
@@ -119,19 +113,18 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
                 actions=hbox({text(tr("Language")+" (L): "),languageControl->Render(),text(language()==Language::Korean ? "  현재: 한국어" : "  Current: English")});
             }
             body=vbox({actions,renderAppView(controller,d.dimx,d.dimy,&fields->viewport)|flex,
-                hbox({text(tr("Holdings: ")),holdingInput->Render()|flex,text(tr(" Prices: ")),priceInput->Render()|flex}),
-                buttons->Render(),text(tr("1-6 screens | Tab focus | PgUp/PgDn scroll | q exit"))})|border;
+                hbox({text(tr("1-6 screens | Tab focus | PgUp/PgDn scroll | q exit"))|flex,exit->Render()})})|border;
         }
         return vbox({menu->Render()|xframe,body|flex})|color(theme::ink)|bgcolor(theme::paper);
     });
-    return CatchEvent(renderer,[&,fields,select,menu,pages,holdingInput,priceInput,load,demo,exit,switchLanguage,toggleLanguage,onExit,editor,historical,whatIf](Event event) mutable {
+    return CatchEvent(renderer,[&,fields,select,menu,pages,exit,switchLanguage,toggleLanguage,onExit,editor,historical,whatIf](Event event) mutable {
         if(fields->page==1 && editor.pending()) {
             if(event==Event::Return) editor.confirm();
             else if(event==Event::Escape) editor.cancel();
             return true;
         }
         const bool typing=fields->page==1 ? editor.typing() : fields->page==2 ? historical.typing() :
-            fields->page==3 ? whatIf.typing() : holdingInput->Focused() || priceInput->Focused();
+            fields->page==3 && whatIf.typing();
         if(event==Event::Escape) {select(0);menu->TakeFocus();return true;}
         if(!typing) {
             for(int i=0;i<6;++i) if(event==Event::Character(static_cast<char>('1'+i))) {
@@ -148,7 +141,7 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
             return false;
         }
         if(event==Event::Tab || event==Event::TabReverse) {
-            Components controls{menu,holdingInput,priceInput,load,demo,exit};
+            Components controls{menu,exit};
             if(controller.screen()==AppScreen::Help) controls.push_back(switchLanguage);
             std::size_t current=0;
             for(std::size_t i=0;i<controls.size();++i) if(controls[i]->Focused()) {current=i;break;}

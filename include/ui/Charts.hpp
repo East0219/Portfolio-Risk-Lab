@@ -10,6 +10,8 @@ inline const auto paper=ftxui::Color::RGB(247,246,242), card=ftxui::Color::RGB(2
     gain=ftxui::Color::RGB(16,112,82), loss=ftxui::Color::RGB(169,49,57),
     warning=ftxui::Color::RGB(135,81,19);
 }
+// Display-only formatting shared by analysis screens.
+std::string displayNumber(double value);
 class LineChart {
 public:
     LineChart(int width,int height);
