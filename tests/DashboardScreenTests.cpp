@@ -1,4 +1,5 @@
-﻿#include "ui/DashboardScreen.hpp"
+#include "ui/Charts.hpp"
+#include "ui/DashboardScreen.hpp"
 #include "ui/AppTerminal.hpp"
 #include <cmath>
 #include <iostream>
@@ -34,6 +35,13 @@ void runDashboardTests() {
         check(state.currentValuation->positions[i].marketValue==expected.positions[i].marketValue);
         check(state.currentValuation->positions[i].weight==expected.positions[i].weight);
     }
+    LineChart trace(4,4);
+    trace.line(0,0,1,0,theme::history);
+    trace.line(1,0,1,3,theme::history);
+    trace.line(1,3,3,0,theme::history);
+    auto traceFrame=Screen::Create(Dimension::Fixed(4),Dimension::Fixed(4));
+    Render(traceFrame,trace.render());
+    check(traceFrame.CellAt(1,1).character=="│" && traceFrame.CellAt(1,3).character=="╰");
     const auto text=draw(dashboard);
     for(const auto& label:{"Dashboard","Total value: 46.00","Total cost: 36.00","Total P/L: GAIN +10.00",
         "Return(cost): GAIN +27.78%","Period return: GAIN +15.00%","Historical value","Weight: 52.17%","Weight: 47.83%"})
@@ -47,7 +55,7 @@ void runDashboardTests() {
     bool red=false,green=false;
     for(int y=0;y<80;++y) for(int x=0;x<80;++x) {
         const auto& cell=colored.CellAt(x,y);
-        if(cell.character!=" ") {red=red || cell.foreground_color==Color::Red;green=green || cell.foreground_color==Color::Green;}
+        if(cell.character!=" ") {red=red || cell.foreground_color==theme::loss;green=green || cell.foreground_color==theme::gain;}
     }
     check(red && green); // Cost-based loss and period gain are different metrics.
     check(app.replaceData(Portfolio{{{"Z",1,0}}},{PriceSeries{"Z",{{"2024-01-01",50}}}}));

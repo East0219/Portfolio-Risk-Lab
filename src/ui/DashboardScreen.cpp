@@ -1,4 +1,5 @@
-﻿#include "ui/DashboardScreen.hpp"
+#include "ui/Charts.hpp"
+#include "ui/DashboardScreen.hpp"
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
@@ -16,7 +17,7 @@ std::string number(double value) {
 ftxui::Element signedMetric(const std::string& label,double value,const std::string& suffix="") {
     using namespace ftxui;
     const auto tag=value>0 ? "GAIN +" : value<0 ? "LOSS " : "FLAT ";
-    return paragraph(label+tag+number(value)+suffix)|color(value<0 ? Color::Red : value>0 ? Color::Green : Color::RGB(42,76,105));
+    return paragraph(label+tag+number(value)+suffix)|color(value<0 ? theme::loss : value>0 ? theme::gain : theme::history);
 }
 ftxui::Element signedRate(const std::string& label,double rate) {
     if(std::abs(rate)>std::numeric_limits<double>::max()/100)
@@ -27,11 +28,11 @@ ftxui::Element signedRate(const std::string& label,double rate) {
 ftxui::Element DashboardScreen::render(int width, bool byClass) const {
     using namespace ftxui;
     const auto& state=app_.state();
-    Elements content{text("Dashboard")|bold|color(Color::RGB(42,76,105)),
+    Elements content{text("Dashboard")|bold|color(theme::history),
         paragraph(state.exampleData ? "SYNTHETIC EXAMPLE DATA - not real market prices" : "User CSV data - supplied offline")};
     if(!state.currentValuation || !state.historical || state.valueCurve.empty()) {
         content.push_back(paragraph("No holdings / no analysis available. Use Portfolio (2) to add holdings or load CSV."));
-        return vbox(std::move(content));
+        return vbox(std::move(content))|bgcolor(theme::card);
     }
     const auto& valuation=*state.currentValuation;const auto& history=*state.historical;
     Elements summary{
@@ -51,8 +52,8 @@ ftxui::Element DashboardScreen::render(int width, bool byClass) const {
         content.push_back(hbox(std::move(cards)));
         content.push_back(hbox({summary[0],filler(),summary[5]}));
     } else content.push_back(window(text("Portfolio summary"),vbox(std::move(summary))));
-    const int columns=std::clamp((width>=74 ? width/2 : width)-4,4,120),pixels=columns*2,rows=20;
-    Canvas chart(pixels,rows);
+    const int columns=std::clamp((width>=74 ? width-35 : width)-4,4,120),pixels=columns,rows=7;
+    LineChart chart(pixels,rows);
     const double low=history.risk.minPrice,high=history.risk.maxPrice,span=high-low;
     int previousX=0,previousY=0;
     for(std::size_t i=0;i<state.valueCurve.size();++i) {
@@ -60,10 +61,11 @@ ftxui::Element DashboardScreen::render(int width, bool byClass) const {
             static_cast<double>(i)/static_cast<double>(state.valueCurve.size()-1)*(pixels-1)));
         const double relative=span>0 ? (state.valueCurve[i].close-low)/span : 0.5;
         const int y=static_cast<int>(std::lround((1-std::clamp(relative,0.0,1.0))*(rows-1)));
-        if(i) chart.DrawPointLine(previousX,previousY,x,y,Color::RGB(42,76,105));
-        chart.DrawPoint(x,y,true,Color::RGB(42,76,105));previousX=x;previousY=y;
+        if(i) chart.line(previousX,previousY,x,y,theme::history);
+        if(state.valueCurve.size()==1) chart.mark(x,y,"─",theme::history);
+        previousX=x;previousY=y;
     }
-    auto historyPanel=window(text("Historical value"),vbox({canvas(chart),
+    auto historyPanel=window(text("Historical value"),vbox({chart.render(),
         paragraph(history.startDate+" -> "+history.endDate),
         paragraph("Scale: "+number(low)+" .. "+number(high)),
         paragraph("Fixed holdings; x = observation order, y = portfolio value")}));
@@ -75,8 +77,7 @@ ftxui::Element DashboardScreen::render(int width, bool byClass) const {
         if(it==slices.end()) slices.push_back({label,item.marketValue});
         else it->value+=item.marketValue;
     }
-    const Color palette[]={Color::RGB(32,66,97),Color::RGB(68,112,136),Color::RGB(137,66,51),Color::RGB(94,109,67),Color::RGB(129,91,128)};
-    Canvas ring(54,48);
+    const std::vector<Color> palette={Color::RGB(32,66,97),Color::RGB(68,112,136),Color::RGB(137,66,51),Color::RGB(94,109,67),Color::RGB(129,91,128)};
     std::vector<double> boundaries;
     Elements legend;
     double cumulative=0;
@@ -86,20 +87,9 @@ ftxui::Element DashboardScreen::render(int width, bool byClass) const {
         boundaries.push_back(cumulative);
         legend.push_back(paragraph(slices[i].label+"  "+number(weight*100)+"%  "+number(slices[i].value))|color(palette[i%5]));
     }
-    for(int y=0;y<48;++y) for(int x=0;x<54;++x) {
-        const double dx=(x-26.5)/26,dy=(y-23.5)/23;
-        const double radius=dx*dx+dy*dy;
-        if(radius<0.43 || radius>1) continue;
-        double turn=std::atan2(dx,-dy)/(2*std::acos(-1.0));
-        if(turn<0) turn+=1;
-        auto index=std::upper_bound(boundaries.begin(),boundaries.end(),turn)-boundaries.begin();
-        ring.DrawPoint(x,y,true,palette[std::min(static_cast<std::size_t>(index),slices.size()-1)%5]);
-    }
-    auto amount=number(valuation.totalValue);
-    ring.DrawText(std::max(0,27-static_cast<int>(amount.size())),24,amount);
     auto allocation=window(text(byClass ? "Allocation by asset class" : "Allocation by holding"),
-        vbox({canvas(ring)|hcenter,vbox(std::move(legend))}));
-    content.push_back(width>=74 ? hbox({allocation|flex,historyPanel|flex}) : vbox({allocation,historyPanel}));
+        vbox({allocationRing(boundaries,palette,number(valuation.totalValue))|hcenter,vbox(std::move(legend))}));
+    content.push_back(width>=74 ? hbox({allocation|size(WIDTH,EQUAL,35),historyPanel|flex}) : vbox({allocation,historyPanel}));
     Elements holdings;
     for(const auto& position:valuation.positions) {
 
@@ -108,6 +98,6 @@ ftxui::Element DashboardScreen::render(int width, bool byClass) const {
     }
     content.push_back(window(text("Holdings / weights"),vbox(std::move(holdings))));
     content.push_back(paragraph("PgUp/PgDn or Home/End scroll. Fixed quantities; no fees/taxes/dividends."));
-    return vbox(std::move(content));
+    return vbox(std::move(content))|bgcolor(theme::card);
 }
 } // namespace risktree::ui

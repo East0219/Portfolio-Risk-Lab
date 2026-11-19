@@ -1,3 +1,4 @@
+#include "ui/Charts.hpp"
 #include "ui/AppTerminal.hpp"
 #include "ui/DashboardScreen.hpp"
 #include "ui/PortfolioScreen.hpp"
@@ -28,11 +29,11 @@ ftxui::Element renderAppView(const AppController& controller,int width,int heigh
     if(width<64 || height<20) return vbox({text("RiskTree - terminal too small"),
         text("Resize to at least 64x20. q exits; h opens help.")})|border;
     const auto view=controller.view();Elements lines;
-    lines.push_back(text(view.title)|bold|color(Color::Cyan));
+    lines.push_back(text(view.title)|bold|color(theme::history));
     for(const auto& line:view.lines) lines.push_back(paragraph(line));
-    lines.push_back(separator());lines.push_back(paragraph(view.feedback)|color(Color::Yellow));
+    lines.push_back(separator());lines.push_back(paragraph(view.feedback)|color(theme::warning));
     auto document=controller.screen()==AppScreen::Dashboard
-        ? vbox({DashboardScreen(controller).render(width-4,viewport && viewport->byClass),separator(),paragraph(view.feedback)|color(Color::Yellow)})
+        ? vbox({DashboardScreen(controller).render(width-4,viewport && viewport->byClass),separator(),paragraph(view.feedback)|color(theme::warning)})
         : vbox(std::move(lines));
     if(viewport) {
         document=std::make_shared<MeasureDocument>(document,viewport->contentBox)
@@ -106,7 +107,7 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
                 hbox({text("Holdings: "),holdingInput->Render()|flex,text(" Prices: "),priceInput->Render()|flex}),
                 buttons->Render(),text("1-6 screens | Tab focus | PgUp/PgDn scroll | q exit")})|border;
         }
-        return vbox({menu->Render()|xframe,body|flex})|color(Color::RGB(29,53,76))|bgcolor(Color::RGB(245,242,231));
+        return vbox({menu->Render()|xframe,body|flex})|color(theme::ink)|bgcolor(theme::paper);
     });
     return CatchEvent(renderer,[&,fields,select,menu,pages,holdingInput,priceInput,load,demo,exit,onExit,editor,historical,whatIf](Event event) mutable {
         if(fields->page==1 && editor.pending()) {

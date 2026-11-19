@@ -1,3 +1,4 @@
+#include "ui/Charts.hpp"
 #include "ui/PortfolioScreen.hpp"
 #include <charconv>
 #include <cmath>
@@ -111,12 +112,12 @@ ftxui::Component PortfolioScreen::component(std::function<void()> back) {
     s->controls={list,ticker,quantity,cost,category,holdings,prices,add,change,remove,save,load,leave};
     auto layout=Container::Vertical({list,ticker,quantity,cost,category,holdings,prices,buttons});
     auto renderer=Renderer(layout,[s,list,ticker,quantity,cost,category,holdings,prices,buttons] {
-        return vbox({text("Portfolio editor | select holding, edit fields, then action")|bold|color(Color::Cyan),
+        return vbox({text("Portfolio editor | select holding, edit fields, then action")|bold|color(theme::history),
             list->Render()|vscroll_indicator|frame|size(HEIGHT,LESS_THAN,4)|flex,
             hbox({text("Ticker:   "),ticker->Render()}),hbox({text("Quantity: "),quantity->Render()}),
             hbox({text("Avg cost: "),cost->Render()}),hbox({text("Asset class: "),category->Render()}),separator(),
             hbox({text("Holdings CSV: "),holdings->Render()}),hbox({text("Prices CSV:   "),prices->Render()}),
-            buttons->Render(),paragraph(s->feedback)|color(Color::Yellow),
+            buttons->Render(),paragraph(s->feedback)|color(theme::warning),
             text("Tab/Shift+Tab focus | Enter action/confirm | Esc cancel/back")})|border;
     });
     return CatchEvent(renderer,[s,self](Event event) mutable {

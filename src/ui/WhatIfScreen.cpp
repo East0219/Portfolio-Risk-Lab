@@ -1,3 +1,4 @@
+#include "ui/Charts.hpp"
 #include "ui/WhatIfScreen.hpp"
 #include <algorithm>
 #include <charconv>
@@ -140,30 +141,29 @@ const std::optional<ScenarioSummary>& WhatIfScreen::summary() const {return impl
 const std::vector<WhatIfCurvePoint>& WhatIfScreen::curve() const {return impl_->curve;}
 ftxui::Element WhatIfScreen::renderOverview(int width) const {
     using namespace ftxui;const auto& s=*impl_;
-    if(!s.summary) return paragraph("No valid scenario. "+s.feedback)|color(Color::Yellow);
+    if(!s.summary) return paragraph("No valid scenario. "+s.feedback)|color(theme::warning);
     const auto& r=*s.summary;
-    const int columns=std::clamp(width-4,4,200),height=8;
-    Canvas chart(columns*2,height);
+    const int columns=std::clamp(width-4,4,200),height=3;
+    LineChart chart(columns,height);
     double low=s.curve.front().value,high=low;
     for(const auto& p:s.curve) {low=std::min(low,p.value);high=std::max(high,p.value);}
     int previousX=0,previousY=0,boundary=0;
     for(std::size_t i=0;i<s.curve.size();++i) {
-        const int x=static_cast<int>(std::lround(static_cast<double>(i)/static_cast<double>(s.curve.size()-1)*(columns*2-1)));
+        const int x=static_cast<int>(std::lround(static_cast<double>(i)/static_cast<double>(s.curve.size()-1)*(columns-1)));
         const double relative=high>low ? (s.curve[i].value-low)/(high-low) : 0.5;
         const int y=static_cast<int>(std::lround((1-relative)*(height-1)));
-        const auto color=s.curve[i].future ? Color::Yellow : Color::Cyan;
-        if(i) chart.DrawPointLine(previousX,previousY,x,y,color);
-        chart.DrawPoint(x,y,true,color);
-        if(!s.curve[i].future) boundary=x/2;
+        const auto color=s.curve[i].future ? theme::future : theme::history;
+        if(i) chart.line(previousX,previousY,x,y,color);
+        if(!s.curve[i].future) boundary=x;
         previousX=x;previousY=y;
     }
     std::string marks(static_cast<std::size_t>(columns),' ');marks[static_cast<std::size_t>(boundary)]='|';
     const auto& risk=r.risk;
     return vbox({text("Before "+number(r.before.totalValue)+" -> After "+number(r.after.totalValue)),
-        text("Change "+number(r.valueChange)+" | Return "+rateLabel(r.returnRate))|color(r.valueChange<0 ? Color::Red : Color::Green),
+        text("Change "+number(r.valueChange)+" | Return "+rateLabel(r.returnRate))|color(r.valueChange<0 ? theme::loss : theme::gain),
         text("P/L(cost) "+number(r.before.profitLoss)+" -> "+number(r.after.profitLoss)+" | Future MDD "+rateLabel(risk.maxDrawdown)),
         text(s.result->values().at(risk.drawdownPeakIndex).date+" -> "+s.result->values().at(risk.drawdownTroughIndex).date),
-        canvas(chart),text(marks),text("H cyan history | F yellow what-if | "+number(low)+".."+number(high)),
+        chart.render(),text(marks),text("Blue history | Violet what-if | "+number(low)+".."+number(high)),
         text("Boundary "+s.result->values().at(0).date+" | End "+s.result->values().at(30).date)});
 }
 ftxui::Element WhatIfScreen::timeline(int width,int rows) const {
@@ -181,7 +181,7 @@ ftxui::Element WhatIfScreen::timeline(int width,int rows) const {
     };
     const int cells=std::clamp(width-2,8,300);
     const auto plot=[&](bool price,int height) {
-        Canvas chart(cells*2,height*4);
+        LineChart chart(cells,height);
         auto value=[&](int i){return price ? priceAt(i) : s.curve[i].value;};
         double low=value(s.start),high=low;
         for(int i=s.start;i<=s.end;++i) {low=std::min(low,value(i));high=std::max(high,value(i));}
@@ -194,16 +194,16 @@ ftxui::Element WhatIfScreen::timeline(int width,int rows) const {
         }
         int lastX=0,lastY=0;
         for(int i=s.start;i<=s.end;++i) {
-            const int x=(i-s.start)*(cells*2-1)/std::max(1,s.end-s.start);
+            const int x=static_cast<int>(std::lround(double(i-s.start)*(cells-1)/std::max(1,s.end-s.start)));
             const double fraction=high>low ? std::clamp((value(i)-low)/(high-low),0.0,1.0) : 0.5;
-            const int y=static_cast<int>(std::lround((1-fraction)*(height*4-1)));
-            auto ink=i<=baseline ? Color::RGB(38,69,97) : Color::RGB(164,79,39);
-            if(i==baseline) for(int k=0;k<height*4;k+=3) chart.DrawPoint(x,k,true,Color::GrayLight);
-            if(i>s.start) chart.DrawPointLine(lastX,lastY,x,y,ink);
-            if(price && i>baseline && s.targets[s.ticker][i-baseline]) chart.DrawPointCircle(x,y,2,ink);
+            const int y=static_cast<int>(std::lround((1-fraction)*(height-1)));
+            auto ink=i<=baseline ? theme::history : theme::future;
+            if(i==baseline) for(int k=0;k<height;++k) if(k!=y) chart.mark(x,k,"│",theme::grid);
+            if(i>s.start) chart.line(lastX,lastY,x,y,ink);
+            if(price && i>baseline && s.targets[s.ticker][i-baseline]) chart.mark(x,y,"◆",ink);
             lastX=x;lastY=y;
         }
-        return canvas(std::move(chart))|reflect(price ? s.priceBox : s.valueBox);
+        return chart.render()|reflect(price ? s.priceBox : s.valueBox);
     };
     const auto& m=*s.summary;
     const int i=std::clamp(s.hover,s.start,s.end);
@@ -277,7 +277,7 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
                 s->detail==0 ? text("  [Today]")|reflect(s->homeBox) : text(""),
                 text("  [Delete]")|reflect(s->deleteBox),text("  [Reset]")|reflect(s->resetBox)}),
             hbox({leave->Render(),text("   "+s->feedback)}),
-            text("Drag price | wheel pan | [ ] day | Enter target | Esc back")})|border|color(Color::RGB(29,53,76))|bgcolor(Color::RGB(245,242,231));
+            text("Drag price | wheel pan | [ ] day | Enter target | Esc back")})|border|color(theme::ink)|bgcolor(theme::paper);
     });
     return CatchEvent(renderer,[s,self](Event event) mutable {
         if(event==Event::Tab || event==Event::TabReverse) {
