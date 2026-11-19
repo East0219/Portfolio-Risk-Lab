@@ -1,3 +1,4 @@
+#include "Language.hpp"
 #include "PriceSeries.hpp"
 
 #include <cmath>
@@ -18,6 +19,7 @@ void runAppControllerTests();
 void runPortfolioScreenTests();
 void runHistoricalScreenTests();
 void runDashboardTests();
+void runLanguageTests();
 void runWhatIfScreenTests();
 void runComparisonScreenTests();
 
@@ -118,6 +120,8 @@ int main() {
         }, "synthetic invalid initial price");
         std::cout << "PriceSeries: " << checks << " checks passed.\n"
                   << "Core and app routing tests follow; detailed screen features remain separate.\n";
+        runLanguageTests();
+        risktree::setLanguage(risktree::Language::English);
         runPortfolioTests();
         runCsvTests();
         runLinearRiskTests();
