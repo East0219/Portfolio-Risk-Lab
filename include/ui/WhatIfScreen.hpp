@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "AppController.hpp"
 #include "ftxui.hpp"
 #include <functional>
@@ -10,6 +10,7 @@ class WhatIfScreen {
 public:
     explicit WhatIfScreen(const AppController&);
     void refresh();
+    void endDrag();
     bool setPreset(ScenarioPreset);
     bool setPattern(ScenarioPattern);
     bool setChange(std::string_view ticker,std::string percent);

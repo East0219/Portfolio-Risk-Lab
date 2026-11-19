@@ -40,6 +40,7 @@ void runWhatIfScreenTests() {
     check(screen.setPreset(ScenarioPreset::Neutral));
     check(screen.setTarget(10,8.0));
     checkNear(screen.result()->prices()[0].at(5).close,9);
+    checkNear(screen.result()->prices()[0].at(2).close,9.792);
     checkNear(screen.result()->prices()[0].at(25).close,8);
     check(screen.setTarget(30,10));
     checkNear(screen.result()->prices()[0].at(20).close,9);
