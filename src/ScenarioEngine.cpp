@@ -1,4 +1,4 @@
-﻿#include "ScenarioEngine.hpp"
+#include "ScenarioEngine.hpp"
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -81,9 +81,10 @@ void ScenarioResult::replacePath(std::string_view ticker, const PriceTargets& ta
     for (std::size_t end = 1; end < targets.size(); ++end) {
         if (!targets[end]) continue;
         priceCheck(*targets[end]);
+        // Cubic Hermite with flat tangents at each user target: C1 and bounded.
         for (auto day = start + 1; day <= end; ++day) {
             const double t = double(day-start) / double(end-start);
-            series.updateClose(day, std::lerp(price, *targets[end], t));
+            series.updateClose(day, std::lerp(price, *targets[end], t*t*(3-2*t)));
         }
         price = *targets[end];
         start = end;

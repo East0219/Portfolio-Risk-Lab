@@ -87,6 +87,7 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
     auto comparisonPane=comparison.component(paneDimensions);
     auto pages=Container::Tab({general,portfolioPane,historyPane,scenarioPane,comparisonPane},&fields->page);
     auto select=[&,fields,editor,historical,whatIf,comparison](int index) mutable {
+        if(index!=3) whatIf.endDrag();
         controller.selectScreen(index);
         fields->selected=index;
         fields->page=index>=1 && index<=4 ? index : 0;

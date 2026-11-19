@@ -46,7 +46,9 @@ struct WhatIfScreen::Impl {
     std::vector<PriceSeries> history;
     ftxui::Box priceBox,valueBox,homeBox,deleteBox,resetBox;
     int day=1, start=0, end=0, hover=0;
-    bool dragging=false,example=true;
+    bool dragging=false,example=true,zoom=false;
+    ftxui::Box zoomBox;
+    ftxui::CapturedMouse capture;
     double low=0,high=1;
     std::string exact;
     std::weak_ptr<ftxui::ComponentBase> targetInput;
@@ -54,6 +56,7 @@ struct WhatIfScreen::Impl {
 WhatIfScreen::WhatIfScreen(const AppController& app):impl_(std::make_shared<Impl>(app)) {refresh();}
 void WhatIfScreen::refresh() {
     auto& s=*impl_;s.engine.reset();s.result.reset();s.summary.reset();s.curve.clear();s.tickers.clear();s.rates.clear();s.past.clear();
+    endDrag();s.zoom=false;
     s.preset=1;s.pattern=0;s.ticker=0;s.detail=0;s.scroll=0;s.rateText="0";s.example=s.app.state().exampleData;
     try {
         if(!s.app.state().historical) {s.feedback="No holdings/common history; load portfolio first";return;}
@@ -167,6 +170,7 @@ ftxui::Element WhatIfScreen::renderOverview(int width) const {
         chart.render(),text(marks),text(tr("Blue history | Violet what-if | ")+number(low)+".."+number(high)),
         text(tr("Boundary ")+s.result->values().at(0).date+tr(" | End ")+s.result->values().at(30).date)});
 }
+void WhatIfScreen::endDrag() {impl_->dragging=false;impl_->capture.reset();}
 ftxui::Element WhatIfScreen::timeline(int width,int rows) const {
     using namespace ftxui;
     auto& s=*impl_;
@@ -182,7 +186,7 @@ ftxui::Element WhatIfScreen::timeline(int width,int rows) const {
     };
     const int cells=std::clamp(width-2,8,300);
     const auto plot=[&](bool price,int height) {
-        LineChart chart(cells,height);
+
         auto value=[&](int i){return price ? priceAt(i) : s.curve[i].value;};
         double low=value(s.start),high=low;
         for(int i=s.start;i<=s.end;++i) {low=std::min(low,value(i));high=std::max(high,value(i));}
@@ -193,18 +197,39 @@ ftxui::Element WhatIfScreen::timeline(int width,int rows) const {
             }
             low=s.low;high=s.high;
         }
-        int lastX=0,lastY=0;
-        for(int i=s.start;i<=s.end;++i) {
-            const int x=static_cast<int>(std::lround(double(i-s.start)*(cells-1)/std::max(1,s.end-s.start)));
-            const double fraction=high>low ? std::clamp((value(i)-low)/(high-low),0.0,1.0) : 0.5;
-            const int y=static_cast<int>(std::lround((1-fraction)*(height-1)));
-            auto ink=i<=baseline ? theme::history : theme::future;
-            if(i==baseline) for(int k=0;k<height;++k) if(k!=y) chart.mark(x,k,"│",theme::grid);
-            if(i>s.start) chart.line(lastX,lastY,x,y,ink);
-            if(price && i>baseline && s.targets[s.ticker][i-baseline]) chart.mark(x,y,"◆",ink);
-            lastX=x;lastY=y;
+        // Sample in half-cell coordinates. Coverage blends both halves of each
+        // terminal cell, so shallow slopes move continuously across a row.
+        std::vector<double> y(cells);
+        for(int x=0;x<cells;++x) {
+            const double pos=s.start+double(x)*(s.end-s.start)/(cells-1);
+            const int left=static_cast<int>(pos);
+            const double v=std::lerp(value(left),value(std::min(left+1,s.end)),pos-left);
+            y[x]=(high>low ? 1-std::clamp((v-low)/(high-low),0.0,1.0) : 0.5)*(height*2-1);
         }
-        return chart.render()|reflect(price ? s.priceBox : s.valueBox);
+        auto column=[&](int i){return int(std::lround(double(i-s.start)*(cells-1)/std::max(1,s.end-s.start)));};
+        Elements lines;
+        for(int row=0;row<height;++row) {
+            Elements dots;
+            for(int x=0;x<cells;++x) {
+                const bool future=x>column(baseline);
+                auto shade=[&](int half) {
+                    const double mid=(y[std::max(0,x-1)]+y[x])/2;
+                    const double next=(y[std::min(cells-1,x+1)]+y[x])/2;
+                    const double distance=std::max({0.,std::min({mid,next,y[x]})-half,half-std::max({mid,next,y[x]})});
+                    const double coverage=std::clamp(1.15-distance,0.,1.);
+                    const int base=x==column(baseline) ? 222 : 255;
+                    auto blend=[&](int channel){return int(std::lround(std::lerp(double(base),double(channel),coverage)));};
+                    return Color::RGB(blend(future?113:40),blend(future?75:89),blend(future?166:186));
+                };
+                const int i=s.start+int(std::lround(double(x)*(s.end-s.start)/(cells-1)));
+                if(price && i>baseline && column(i)==x && s.targets[s.ticker][i-baseline] && int(y[x]/2)==row)
+                    dots.push_back(text("◆")|color(theme::future)|bgcolor(theme::card));
+                else dots.push_back(text("▀")|color(shade(2*row))|bgcolor(shade(2*row+1)));
+            }
+            lines.push_back(hbox(std::move(dots)));
+        }
+        return vbox(std::move(lines))|size(WIDTH,EQUAL,cells)|size(HEIGHT,EQUAL,height)|reflect(price ? s.priceBox : s.valueBox);
+
     };
     const auto& m=*s.summary;
     const int i=std::clamp(s.hover,s.start,s.end);
@@ -216,17 +241,26 @@ ftxui::Element WhatIfScreen::timeline(int width,int rows) const {
 }
 ftxui::Component WhatIfScreen::component(std::function<void()> back,std::function<ftxui::Dimensions()> dimensions) {
     using namespace ftxui;auto self=*this;auto s=impl_;
-    MenuOption presetOption=MenuOption::Horizontal();presetOption.on_change=[self,s]() mutable{self.setPreset(static_cast<ScenarioPreset>(s->preset));};
+    auto neutralMenu=[] {
+        auto opt=MenuOption::Horizontal();
+        opt.entries_option.animated_colors={};
+        opt.entries_option.transform=[](const EntryState& state) {
+            auto label=text(" "+state.label+" ")|color(theme::ink);
+            return state.active || state.focused ? label|bold|bgcolor(theme::grid) : label;
+        };
+        return opt;
+    };
+    MenuOption presetOption=neutralMenu();presetOption.on_change=[self,s]() mutable{self.setPreset(static_cast<ScenarioPreset>(s->preset));};
     auto presets=Menu(menuLabels({"Optimistic","Neutral","Pessimistic","Custom"}),&s->preset,presetOption);
-    MenuOption pathOption=MenuOption::Horizontal();pathOption.on_change=[self,s]() mutable{self.setPattern(static_cast<ScenarioPattern>(s->pattern));};
+    MenuOption pathOption=neutralMenu();pathOption.on_change=[self,s]() mutable{self.setPattern(static_cast<ScenarioPattern>(s->pattern));};
     auto patterns=Menu(menuLabels({"Trend","Crash/recovery","Oscillating"}),&s->pattern,pathOption);
-    MenuOption tickerOption=MenuOption::Horizontal();tickerOption.on_change=[self,s]() mutable{if(!s->tickers.empty()) self.selectTicker(static_cast<std::size_t>(s->ticker));};
+    MenuOption tickerOption=neutralMenu();tickerOption.on_change=[self,s]() mutable{if(!s->tickers.empty()) self.selectTicker(static_cast<std::size_t>(s->ticker));};
     auto tickers=Menu(&s->tickers,&s->ticker,tickerOption);
     InputOption input;input.multiline=false;
     input.on_change=[self,s]() mutable {if(!s->tickers.empty()) self.setChange(s->tickers[static_cast<std::size_t>(s->ticker)],s->rateText);};
     input.on_enter=[self]() mutable{self.apply();};
     auto rate=Input(&s->rateText,&tr("percent"),input);s->input=rate;
-    MenuOption detailOption=MenuOption::Horizontal();detailOption.on_change=[s]{s->scroll=0;};
+    MenuOption detailOption=neutralMenu();detailOption.on_change=[s]{s->scroll=0;};
     auto details=Menu(menuLabels({"Overview","Contributions","Future prices","Summary"}),&s->detail,detailOption);
     ButtonOption backOption;backOption.transform=[](const EntryState& state) {
         auto label=text(state.label);return state.focused ? label|inverted : label;
@@ -253,6 +287,8 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
     auto layout=Container::Vertical({presets,patterns,tickers,rate,details,leave,exact});
     auto renderer=Renderer(layout,[self,s,presets,patterns,tickers,rate,details,leave,exact,dimensions] {
         const auto terminalSize=dimensions();Element body;
+        if(s->zoom && s->summary) return vbox({self.timeline(terminalSize.dimx,std::max(3,(terminalSize.dimy-7)*2/3)),
+            text(language()==Language::Korean ? "[Z] 축소" : "[Z] Close zoom")|reflect(s->zoomBox)})|border|bgcolor(theme::card)|color(theme::ink);
         if(s->detail==0 || !s->summary) body=self.timeline(terminalSize.dimx,std::clamp((terminalSize.dimy-15)*2/3,2,14));
         else if(s->detail==3) body=self.renderOverview(terminalSize.dimx);
         else {
@@ -277,10 +313,11 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
             hbox({text(tr("Day ")+std::to_string(s->day)+" [ / ]   "),exact->Render()|size(WIDTH,EQUAL,14),
                 s->detail==0 ? text(tr("  [Today]"))|reflect(s->homeBox) : text(""),
                 text(tr("  [Delete]"))|reflect(s->deleteBox),text(tr("  [Reset]"))|reflect(s->resetBox)}),
-            hbox({leave->Render(),text("   "+localizedStatus(s->feedback))}),
-            text(tr("Drag price | wheel pan | [ ] day | Enter target | Esc back"))})|border|color(theme::ink)|bgcolor(theme::paper);
+            hbox({leave->Render(),text(language()==Language::Korean ? " [Z] 확대" : " [Z] Zoom")|reflect(s->zoomBox),text("   "+localizedStatus(s->feedback))}),
+            text(tr("Drag price | wheel pan | [ ] day | Enter target | Esc back"))})|border|color(theme::ink)|bgcolor(theme::paper)|selectionStyleReset;
     });
     return CatchEvent(renderer,[s,self](Event event) mutable {
+        if(s->zoom && (event==Event::Tab || event==Event::TabReverse)) return true;
         if(event==Event::Tab || event==Event::TabReverse) {
             std::size_t current=0;
             for(std::size_t i=0;i<s->controls.size();++i) if(const auto c=s->controls[i].lock();c && c->Focused()) {current=i;break;}
@@ -290,13 +327,16 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
         }
         const bool press=event.is_mouse() && event.mouse().motion==Mouse::Pressed && event.mouse().button==Mouse::Left;
         const bool shortcut=!self.typing();
-        if((press && s->resetBox.Contain(event.mouse().x,event.mouse().y)) || (shortcut && event==Event::Character('r'))) {
+        if(s->detail==0 && ((shortcut && event==Event::Character('z')) || (press && s->zoomBox.Contain(event.mouse().x,event.mouse().y)))) {
+            self.endDrag();s->zoom=!s->zoom;return true;
+        }
+        if(!s->zoom && ((press && s->resetBox.Contain(event.mouse().x,event.mouse().y)) || (shortcut && event==Event::Character('r')))) {
             self.refresh();return true;
         }
         if(s->result) {
             const int baseline=static_cast<int>(s->past.size())-1;
             const int maxStart=std::max(0,baseline+30-40);
-            if((press && s->deleteBox.Contain(event.mouse().x,event.mouse().y)) || (shortcut && event==Event::Delete))
+            if((!s->zoom && press && s->deleteBox.Contain(event.mouse().x,event.mouse().y)) || (shortcut && event==Event::Delete))
                 return self.setTarget(s->day,{});
             if(shortcut && (event==Event::Character('[') || event==Event::Character(']'))) {
                 s->day=std::clamp(s->day+(event==Event::Character(']') ? 1 : -1),1,30);
@@ -310,14 +350,15 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
                     s->start=std::clamp(s->start+(m.button==Mouse::WheelUp ? -5 : 5),0,maxStart);
                     return true;
                 }
-                if(press && s->homeBox.Contain(m.x,m.y)) {s->start=maxStart;return true;}
-                if(s->dragging && m.motion==Mouse::Released) {s->dragging=false;return true;}
+                if(!s->zoom && press && s->homeBox.Contain(m.x,m.y)) {s->start=maxStart;return true;}
+                if(s->dragging && m.motion==Mouse::Released) {self.endDrag();return true;}
                 if(over || s->dragging) {
                     auto& box=price || s->dragging ? s->priceBox : s->valueBox;
                     const double x=double(m.x-box.x_min)/std::max(1,box.x_max-box.x_min);
                     s->hover=s->start+static_cast<int>(std::lround(std::clamp(x,0.0,1.0)*(s->end-s->start)));
                     if(press && price && s->hover>baseline) {
                         s->day=s->hover-baseline;
+                        if(auto* app=App::Active()) s->capture=app->CaptureMouse();
                         s->dragging=true;
                     }
                     if(s->dragging) {
@@ -335,6 +376,7 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
                 }
             }
         }
+        if(s->zoom) return true;
         if(self.typing() || s->detail==0 || !s->summary) return false;
         const int last=s->detail==1 ? static_cast<int>(s->summary->contributions.size())-1 : 30;
         if(event==Event::Home) s->scroll=0;
