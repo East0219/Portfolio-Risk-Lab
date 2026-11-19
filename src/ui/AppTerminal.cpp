@@ -47,6 +47,7 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
         int selected=0,page=0;
         std::size_t scenarioRevision=0;
         ContentViewport viewport;
+        std::weak_ptr<ComponentBase> navigation;
         std::string holdings="data/sample_portfolio.csv",prices="data/sample_prices.csv";
     };
     auto fields=std::make_shared<Fields>();
@@ -62,7 +63,13 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
     HistoricalAnalysisScreen historical(controller);
     WhatIfScreen whatIf(controller);
     fields->scenarioRevision=controller.state().revision;
-    auto back=[&,fields]{fields->page=0;fields->selected=0;controller.selectScreen(0);fields->viewport.position=0;};
+    auto back=[&controller,fields]{
+        controller.selectScreen(0);
+        fields->selected=0;
+        fields->page=0;
+        fields->viewport.position=0;
+        if(auto menu=fields->navigation.lock()) menu->TakeFocus();
+    };
     auto paneDimensions=[dimensions]{auto d=dimensions();--d.dimy;return d;};
     auto portfolioPane=editor.component(back);
     auto historyPane=historical.component(back,paneDimensions);
@@ -83,6 +90,7 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
     MenuOption option=MenuOption::Horizontal();
     option.on_change=[fields,select]() mutable {select(fields->selected);};
     auto menu=Menu(std::vector<std::string>{"1 Home","2 Portfolio","3 History","4 What-if","5 Compare","6 Help"},&fields->selected,option);
+    fields->navigation=menu;
     select(fields->selected);
     auto layout=Container::Vertical({menu,pages});
     auto renderer=Renderer(layout,[&,fields,menu,pages,holdingInput,priceInput,buttons,dimensions]{

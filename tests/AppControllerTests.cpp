@@ -45,6 +45,22 @@ void runAppControllerTests() {
     component->OnEvent(Event::Escape);
     check(component->OnEvent(Event::Character('q')) && exited);
     exited=false;check(component->OnEvent(Event::CtrlC) && exited);
+    // Activate the actual Back button, then navigate and quit without a focus-changing click.
+    for(const char key : {'2','3','4'}) {
+        app.selectScreen(0);
+        bool quit=false;
+        auto root=ui::makeAppComponent(app,[&]{quit=true;});
+        root->TakeFocus();
+        check(root->OnEvent(Event::Character(key)));
+        check(root->OnEvent(Event::Tab)); // Move from the navigation menu to the first pane control.
+        check(root->OnEvent(Event::TabReverse));
+        if(key=='4') check(root->OnEvent(Event::TabReverse)); // Exact-price field follows Back.
+        check(root->OnEvent(Event::Return));
+        check(app.screen()==AppScreen::Dashboard);
+        check(root->OnEvent(Event::Character('4')));
+        check(app.screen()==AppScreen::WhatIf);
+        check(root->OnEvent(Event::Character('q')) && quit);
+    }
     for(int i=0;i<6;++i) {
         app.selectScreen(i);
         auto canvas=Screen::Create(Dimension::Fixed(100),Dimension::Fixed(30));
