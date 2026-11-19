@@ -32,7 +32,9 @@ void runPortfolioScreenTests() {
         check(editor.feedback().find("Error:")!=std::string::npos);
     }
     editor.setForm({"A","1","1"});check(!editor.stage(PortfolioAction::Add));
-    editor.setForm({"C","1","1"});check(editor.stage(PortfolioAction::Change));check(!editor.confirm());
+    editor.setForm({"C","1","1"});check(editor.stage(PortfolioAction::Change));check(editor.confirm());
+    check(app.state().portfolio.at(1).ticker=="C" && app.state().history[1].ticker()=="C");
+    editor.setForm({"B","3","18"});check(editor.stage(PortfolioAction::Change));check(editor.confirm());
     check(app.state().portfolio.at(1).ticker=="B" && app.state().historical->endValue==78);
     editor.refresh();
     auto dir=std::filesystem::temp_directory_path()/"risktree-portfolio-screen-tests";
@@ -115,7 +117,7 @@ void runPortfolioScreenTests() {
     // Exercise the complete import route through the same controls used by a terminal mouse.
     for(const int width:{64,100}) {
         AppController imported;
-        imported.selectScreen(1);
+        imported.selectScreen(0);
         auto ui=makeAppComponent(imported,[]{},[=]{return Dimensions{width,20};});
         ui->TakeFocus();
         auto clickLabel=[&](std::string label) {
@@ -131,15 +133,35 @@ void runPortfolioScreenTests() {
             }
             throw std::runtime_error("Missing import control "+label+" at width "+std::to_string(width));
         };
-        clickLabel("Import table");clickLabel("data/...");
-        for(char c:std::string("data/example_broker.xlsx"))ui->OnEvent(Event::Character(c));
+        clickLabel("CSV / Excel");clickLabel("data/...");
+        const std::string path=width==64 ? "data/example_broker.csv" : "data/example_broker.xlsx";
+        for(char c:path)ui->OnEvent(Event::Character(c));
         clickLabel("Open file");clickLabel("Preview");
         check(imported.state().exampleData);
         clickLabel("Confirm import");
         check(!imported.state().exampleData && imported.state().historical->endValue==140540);
-        clickLabel("Import table");clickLabel("Next sheet");clickLabel("Switch type");
+        clickLabel("Import table");
+        if(width==64) {
+            clickLabel(path);
+            ui->OnEvent(Event::End);
+            for(int i=0;i<3;++i)ui->OnEvent(Event::Backspace);
+            for(char c:std::string("xlsx"))ui->OnEvent(Event::Character(c));
+            clickLabel("Open file");
+        }
+        clickLabel("Next sheet");clickLabel("Switch type");
         clickLabel("Preview");clickLabel("Confirm import");
         check(imported.state().historical->endDate=="2026-03-02" && imported.state().historical->endValue==142546);
+        // Edit the imported close in the holding form, dismiss once, then commit by mouse.
+        clickLabel("71000");ui->OnEvent(Event::End);
+        for(int i=0;i<5;++i)ui->OnEvent(Event::Backspace);
+        for(char c:std::string("72000"))ui->OnEvent(Event::Character(c));
+        clickLabel("Edit");clickLabel("Cancel change");
+        check(imported.state().historical->endValue==142546);
+        clickLabel("Edit");clickLabel("Confirm change");
+        check(imported.state().historical->endValue==144546);
+        const auto revision=imported.state().revision;
+        check(!imported.updatePosition("005930",{"005930",9,100},PricePoint{"2026-02-30",55}));
+        check(imported.state().revision==revision && imported.state().historical->endValue==144546);
     }
     std::cout<<"PortfolioScreen: "<<checks<<" checks passed.\n";
 }

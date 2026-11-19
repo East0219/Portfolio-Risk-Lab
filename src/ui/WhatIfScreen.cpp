@@ -146,16 +146,14 @@ ftxui::Element WhatIfScreen::renderOverview(int width) const {
     LineChart chart(columns,height);
     double low=s.curve.front().value,high=low;
     for(const auto& p:s.curve) {low=std::min(low,p.value);high=std::max(high,p.value);}
-    int previousX=0,previousY=0,boundary=0;
+    int boundary=0;
+    std::vector<LineChart::Sample> samples;
     for(std::size_t i=0;i<s.curve.size();++i) {
-        const int x=static_cast<int>(std::lround(static_cast<double>(i)/static_cast<double>(s.curve.size()-1)*(columns-1)));
-        const double relative=high>low ? (s.curve[i].value-low)/(high-low) : 0.5;
-        const int y=static_cast<int>(std::lround((1-relative)*(height-1)));
-        const auto color=s.curve[i].future ? theme::future : theme::history;
-        if(i) chart.line(previousX,previousY,x,y,color);
-        if(!s.curve[i].future) boundary=x;
-        previousX=x;previousY=y;
+        const auto& p=s.curve[i];
+        if(!p.future)boundary=std::lround(double(i)*(columns-1)/(s.curve.size()-1));
+        samples.push_back({high>low ? (p.value-low)/(high-low) : 0.5,p.future ? theme::future : theme::history});
     }
+    chart.curve(samples,true);
     std::string marks(static_cast<std::size_t>(columns),' ');marks[static_cast<std::size_t>(boundary)]='|';
     const auto& risk=r.risk;
     return vbox({text(tr("Before ")+displayNumber(r.before.totalValue)+tr(" -> After ")+displayNumber(r.after.totalValue)),
@@ -166,7 +164,7 @@ ftxui::Element WhatIfScreen::renderOverview(int width) const {
         text(tr("Boundary ")+s.result->values().at(0).date+tr(" | End ")+s.result->values().at(30).date)});
 }
 void WhatIfScreen::endDrag() {impl_->dragging=false;impl_->capture.reset();}
-ftxui::Element WhatIfScreen::timeline(int width,int rows) const {
+ftxui::Element WhatIfScreen::timeline(int width,int rows,bool showValueCurve) const {
     using namespace ftxui;
     auto& s=*impl_;
     if(!s.summary) return paragraph(tr("No valid scenario. ")+localizedStatus(s.feedback));
@@ -192,47 +190,31 @@ ftxui::Element WhatIfScreen::timeline(int width,int rows) const {
             }
             low=s.low;high=s.high;
         }
-        // Sample in half-cell coordinates. Coverage blends both halves of each
-        // terminal cell, so shallow slopes move continuously across a row.
-        std::vector<double> y(cells);
-        for(int x=0;x<cells;++x) {
-            const double pos=s.start+double(x)*(s.end-s.start)/(cells-1);
-            const int left=static_cast<int>(pos);
-            const double v=std::lerp(value(left),value(std::min(left+1,s.end)),pos-left);
-            y[x]=(high>low ? 1-std::clamp((v-low)/(high-low),0.0,1.0) : 0.5)*(height*2-1);
-        }
-        auto column=[&](int i){return int(std::lround(double(i-s.start)*(cells-1)/std::max(1,s.end-s.start)));};
-        Elements lines;
-        for(int row=0;row<height;++row) {
-            Elements dots;
-            for(int x=0;x<cells;++x) {
-                const bool future=x>column(baseline);
-                auto shade=[&](int half) {
-                    const double mid=(y[std::max(0,x-1)]+y[x])/2;
-                    const double next=(y[std::min(cells-1,x+1)]+y[x])/2;
-                    const double distance=std::max({0.,std::min({mid,next,y[x]})-half,half-std::max({mid,next,y[x]})});
-                    const double coverage=std::clamp(1.15-distance,0.,1.);
-                    const int base=x==column(baseline) ? 222 : 255;
-                    auto blend=[&](int channel){return int(std::lround(std::lerp(double(base),double(channel),coverage)));};
-                    return Color::RGB(blend(future?113:40),blend(future?75:89),blend(future?166:186));
-                };
-                const int i=s.start+int(std::lround(double(x)*(s.end-s.start)/(cells-1)));
-                if(price && i>baseline && column(i)==x && s.targets[s.ticker][i-baseline] && int(y[x]/2)==row)
-                    dots.push_back(text("◆")|color(theme::future)|bgcolor(theme::card));
-                else dots.push_back(text("▀")|color(shade(2*row))|bgcolor(shade(2*row+1)));
-            }
-            lines.push_back(hbox(std::move(dots)));
-        }
-        return vbox(std::move(lines))|size(WIDTH,EQUAL,cells)|size(HEIGHT,EQUAL,height)|reflect(price ? s.priceBox : s.valueBox);
-
+        LineChart chart(cells,height);
+        std::vector<LineChart::Sample> samples;
+        for(int i=s.start;i<=s.end;++i)
+            samples.push_back({high>low ? std::clamp((value(i)-low)/(high-low),0.0,1.0) : 0.5,
+                i>baseline ? theme::future : theme::history});
+        chart.curve(samples,true);
+        return chart.render()|reflect(price ? s.priceBox : s.valueBox);
     };
     const auto& m=*s.summary;
     const int i=std::clamp(s.hover,s.start,s.end);
-    return vbox({text(series.ticker()+tr("   |   Price   |   history / assumed future"))|bold,
-        plot(true,rows),text(s.curve[i].date+tr("   Price ")+displayNumber(priceAt(i))+tr("   Portfolio ")+displayNumber(s.curve[i].value)),
-        plot(false,std::max(1,rows/2)),
-        text(tr("Before ")+displayNumber(m.before.totalValue)+tr(" -> After ")+displayNumber(m.after.totalValue)+tr("   P/L change ")+displayNumber(m.valueChange)),
-        text(tr("Return ")+rateLabel(m.returnRate)+tr("   Future MDD ")+rateLabel(m.risk.maxDrawdown)+tr("   Boundary ")+series.at(0).date)});
+    std::string axis(cells,' ');
+    for(int d=std::max(s.start,baseline);d<=s.end;++d) {
+        if(d!=baseline && !s.targets[s.ticker][d-baseline])continue;
+        int col=std::lround(double(d-s.start)*(cells-1)/std::max(1,s.end-s.start));
+        axis[col]=d==baseline ? '|' : '*';
+    }
+    Elements panels{text(series.ticker()+tr("   |   Price   |   history / assumed future"))|bold,
+        plot(true,rows),text(axis)|color(theme::future),text(s.curve[i].date+tr("   Price ")+displayNumber(priceAt(i))+tr("   Portfolio ")+displayNumber(s.curve[i].value)),
+    };
+    if(showValueCurve)panels.push_back(plot(false,std::max(2,rows/2)));
+    else s.valueBox={0,-1,0,-1};
+    panels.push_back(
+        text(tr("Before ")+displayNumber(m.before.totalValue)+tr(" -> After ")+displayNumber(m.after.totalValue)+tr("   P/L change ")+displayNumber(m.valueChange)));
+    panels.push_back(text(tr("Return ")+rateLabel(m.returnRate)+tr("   Future MDD ")+rateLabel(m.risk.maxDrawdown)+tr("   Boundary ")+series.at(0).date));
+    return vbox(std::move(panels));
 }
 ftxui::Component WhatIfScreen::component(std::function<void()> back,std::function<ftxui::Dimensions()> dimensions) {
     using namespace ftxui;auto self=*this;auto s=impl_;
@@ -284,7 +266,8 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
         const auto terminalSize=dimensions();Element body;
         if(s->zoom && s->summary) return vbox({self.timeline(terminalSize.dimx,std::max(3,(terminalSize.dimy-7)*2/3)),
             text(language()==Language::Korean ? "[Z] 축소" : "[Z] Close zoom")|reflect(s->zoomBox)})|border|bgcolor(theme::card)|color(theme::ink);
-        if(s->detail==0 || !s->summary) body=self.timeline(terminalSize.dimx,std::clamp((terminalSize.dimy-15)*2/3,2,14));
+        if(s->detail==0 || !s->summary) body=self.timeline(terminalSize.dimx,terminalSize.dimy<26 ? std::max(4,terminalSize.dimy-16) :
+            std::clamp((terminalSize.dimy-16)*2/3,5,18),terminalSize.dimy>=26);
         else if(s->detail==3) body=self.renderOverview(terminalSize.dimx);
         else {
             Elements lines;
@@ -301,8 +284,9 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
             }
             body=vbox(std::move(lines))|vscroll_indicator|frame|flex;
         }
-        return vbox({text(tr("What-if Simulator | ")+std::string(s->example ? tr("SYNTHETIC EXAMPLE") : tr("personal data")))|bold,
-            text(tr("WHAT-IF ASSUMPTIONS ONLY - NOT A FORECAST"))|color(Color::RGB(136,66,34)),presets->Render()|xframe,
+        return vbox({hbox({text(tr("What-if Simulator | ")+std::string(s->example ? tr("SYNTHETIC EXAMPLE") : tr("personal data")))|bold,
+                filler(),text(language()==Language::Korean ? "가상 경로 · 예측 아님" : "NOT A FORECAST")|color(theme::warning)}),
+            presets->Render()|xframe,
             patterns->Render()|xframe,hbox({tickers->Render()|xframe|flex,text(tr(" Preset %: ")),rate->Render()|size(WIDTH,EQUAL,12)}),
             details->Render(),body|flex,
             hbox({text(tr("Day ")+std::to_string(s->day)+" [ / ]   "),exact->Render()|size(WIDTH,EQUAL,14),

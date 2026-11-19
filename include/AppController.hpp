@@ -30,7 +30,7 @@ public:
     bool resetDemo();
     bool addPosition(Position position, std::optional<PricePoint> first = {});
     bool editPrice(std::string_view ticker, std::string date, std::optional<double> close);
-    bool updatePosition(std::string_view ticker,Position replacement);
+    bool updatePosition(std::string_view ticker,Position replacement,std::optional<PricePoint> quote = {});
     bool removePosition(std::string_view ticker);
     bool saveData(const std::filesystem::path& holdings,const std::filesystem::path& prices);
     [[nodiscard]] AppView view() const;

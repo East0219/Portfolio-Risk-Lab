@@ -73,18 +73,16 @@ ftxui::Element HistoricalAnalysisScreen::render(int width,int height) const {
     const int columns=std::clamp(width-4,4,240),rows=std::clamp(height-16,3,10);
     const auto projected=plot(columns,rows);
     LineChart chart(columns,rows);
-    for(std::size_t i=0;i<projected.size();++i) {
-        const auto& p=projected[i];
-        if(projected.size()==1) chart.mark(p.x,p.y,"─",theme::history);
-        if(i) {
-            const auto& previous=projected[i-1];
-            chart.line(previous.x,previous.y,p.x,p.y,
-                p.drawdown && previous.drawdown ? theme::loss : theme::history);
-        }
+    std::vector<LineChart::Sample> samples;
+    const auto span=r.risk.maxPrice-r.risk.minPrice;
+    for(const auto& p:projected) {
+        const auto value=impl_->analyzer->values().at(p.index).close;
+        samples.push_back({span>0 ? (value-r.risk.minPrice)/span : 0.5,
+            p.drawdown && !p.peak ? theme::loss : theme::history});
     }
+    chart.curve(samples,true);
     std::string markers(static_cast<std::size_t>(columns),' ');
     for(const auto& p:projected) if(p.peak || p.trough) {
-        chart.mark(p.x,p.y,p.peak ? "P" : "T",theme::loss);
         auto& mark=markers[static_cast<std::size_t>(p.x)];
         mark=mark!=' ' ? '*' : p.peak ? 'P' : 'T';
     }
@@ -106,9 +104,9 @@ ftxui::Component HistoricalAnalysisScreen::component(std::function<void()> back,
     inputOption.on_change=[self]() mutable{self.apply();};
     inputOption.on_enter=[self]() mutable{self.apply();};
     auto first=Input(&s->first,"YYYY-MM-DD",inputOption),last=Input(&s->last,"YYYY-MM-DD",inputOption);
-    auto applyButton=Button(&tr("Apply"),[self]() mutable{self.apply();});
-    auto full=Button(&tr("Full period"),[self]() mutable{self.refresh();});
-    auto leave=Button(&tr("Back"),std::move(back));
+    auto applyButton=Button(&tr("Apply"),[self]() mutable{self.apply();},actionStyle(true));
+    auto full=Button(&tr("Full period"),[self]() mutable{self.refresh();},actionStyle());
+    auto leave=Button(&tr("Back"),std::move(back),actionStyle());
     s->inputs={first,last};s->controls={first,last,applyButton,full,leave};
     auto buttons=Container::Horizontal({applyButton,full,leave});
     auto layout=Container::Vertical({first,last,buttons});
@@ -117,7 +115,7 @@ ftxui::Component HistoricalAnalysisScreen::component(std::function<void()> back,
         return vbox({text(s->example ? tr("Historical Analysis | SYNTHETIC EXAMPLE") : tr("Historical Analysis | personal data"))|bold,
             hbox({text(tr("Start ")),first->Render(),text(tr(" End ")),last->Render()}),buttons->Render(),
             self.render(size.dimx,size.dimy),paragraph(localizedStatus(s->feedback))|color(theme::warning),
-            text(tr("Dates update on edit | Tab focus | Enter Apply | Esc/Back return"))})|border;
+            text(tr("Dates update on edit | Tab focus | Enter Apply | Esc/Back return"))})|border|bgcolor(theme::card);
     });
     return CatchEvent(renderer,[s](Event event) {
         if(event!=Event::Tab && event!=Event::TabReverse) return false;

@@ -11,6 +11,7 @@ class PortfolioScreen {
 public:
     explicit PortfolioScreen(AppController&);
     void refresh();
+    void openImport();
     void select(std::size_t index);
     void setForm(PortfolioForm);
     [[nodiscard]] PortfolioForm form() const;

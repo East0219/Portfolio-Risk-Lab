@@ -4,9 +4,10 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <source_location>
 namespace {
 int checks=0;
-void check(bool ok) {++checks;if(!ok) throw std::runtime_error("WhatIfScreen check "+std::to_string(checks));}
+void check(bool ok,std::source_location where=std::source_location::current()) {++checks;if(!ok) throw std::runtime_error("WhatIfScreen check "+std::to_string(checks)+" at line "+std::to_string(where.line()));}
 void checkNear(double a,double b) {check(std::abs(a-b)<=1e-10*(1+std::abs(b)));}
 }
 void runWhatIfScreenTests() {
@@ -126,8 +127,8 @@ void runWhatIfScreenTests() {
             Mouse event;event.button=Mouse::Left;event.motion=motion;event.x=28;event.y=y;
             return chart->OnEvent(Event::Mouse("",event));
         };
-        check(mouse(Mouse::Pressed,top+2));check(mouse(Mouse::Moved,top+4));
-        check(mouse(Mouse::Released,top+4));
+        check(mouse(Mouse::Pressed,top+2));check(mouse(Mouse::Moved,top+8));
+        check(mouse(Mouse::Released,top+8));
         const double dragged=screen.result()->prices()[0].at(10).close;
         check(dragged<10);checkNear(screen.summary()->after.totalValue,2*dragged+20);
         const auto mouseValue=screen.summary()->after.totalValue;

@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "AppController.hpp"
 #include "ftxui.hpp"
 #include <functional>
@@ -6,7 +6,7 @@ namespace risktree::ui {
 struct ContentViewport {
     int position=0;
     bool byClass=false;
-    ftxui::Box allocationButton, simulatorButton;
+    ftxui::Box allocationButton, simulatorButton, editButton, importButton;
     ftxui::Box contentBox, paneBox;
 };
 ftxui::Component makeAppComponent(AppController&,std::function<void()> onExit,
