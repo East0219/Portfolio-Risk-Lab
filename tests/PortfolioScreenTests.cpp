@@ -89,6 +89,17 @@ void runPortfolioScreenTests() {
     check(!editor.stage(PortfolioAction::Delete));
     editor.setForm({"A","1","8"});check(editor.stage(PortfolioAction::Add));check(editor.confirm());
     check(app.state().historical->endValue==12);
+    AppController personal;
+    check(personal.replaceData({},{}));
+    check(personal.addPosition({"PERSONAL",2,5},PricePoint{"2025-01-02",7}));
+    check(personal.editPrice("PERSONAL","2025-01-01",6));
+    check(personal.editPrice("PERSONAL","2025-01-02",8));
+    check(personal.state().historical->endValue==16 && personal.state().valueCurve.size()==2);
+    check(personal.editPrice("PERSONAL","2025-01-02",{}));
+    const auto revision=personal.state().revision;
+    check(!personal.editPrice("PERSONAL","2025-01-01",{}));
+    check(!personal.editPrice("PERSONAL","2025-02-30",4));
+    check(personal.state().revision==revision && personal.state().historical->endValue==12);
     bool back=false;auto component=editor.component([&]{back=true;});component->TakeFocus();
     editor.setForm({"A","2","8"});check(editor.stage(PortfolioAction::Change));
     check(component->OnEvent(Event::Escape) && !editor.pending());check(app.state().portfolio.at(0).quantity==1);

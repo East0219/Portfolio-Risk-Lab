@@ -2,6 +2,7 @@
 #include "AppController.hpp"
 #include "CsvStorage.hpp"
 #include "ui/AppTerminal.hpp"
+#include <algorithm>
 #include <iomanip>
 #include <cstdio>
 #include <iostream>
@@ -73,9 +74,36 @@ bool AppController::loadData(const std::filesystem::path& holdings,const std::fi
     try { return replaceData(CsvStorage::loadPortfolio(holdings),CsvStorage::loadPrices(prices),false); }
     catch(const std::exception& error) { feedback_="Error: "+std::string(error.what());return false; }
 }
-bool AppController::addPosition(Position position) {
-    try { auto next=state_.portfolio;next.add(std::move(position));
-        if(!replaceData(std::move(next),state_.history,state_.exampleData)) return false;
+bool AppController::editPrice(std::string_view ticker, std::string date, std::optional<double> close) {
+    try {
+        auto history = state_.history;
+        auto series = std::find_if(history.begin(), history.end(), [&](const auto& item){ return item.ticker() == ticker; });
+        if (series == history.end()) throw std::invalid_argument(tr("Select a holding"));
+        auto points = series->points();
+        auto day = std::lower_bound(points.begin(), points.end(), date,
+            [](const PricePoint& point, const std::string& key){ return point.date < key; });
+        if (day != points.end() && day->date == date) {
+            if (close) day->close = *close;
+            else points.erase(day);
+        } else if (close) points.insert(day, {date, *close});
+        else throw std::invalid_argument(tr("Date does not exist"));
+        *series = PriceSeries(std::string(ticker), std::move(points));
+        if (!replaceData(state_.portfolio, std::move(history), state_.exampleData)) return false;
+        feedback_ = tr("Price history updated");
+        return true;
+    } catch(const std::exception& e) { feedback_="Error: "+std::string(e.what());return false; }
+}
+bool AppController::addPosition(Position position, std::optional<PricePoint> first) {
+    try {
+        auto next=state_.portfolio;
+        auto history=state_.history;
+        if(first) {
+            for (const auto& series : history)
+                if (series.ticker() == position.ticker) throw std::invalid_argument(tr("History exists; leave initial price empty"));
+            history.emplace_back(position.ticker, std::vector<PricePoint>{*first});
+        }
+        next.add(std::move(position));
+        if(!replaceData(std::move(next),std::move(history),state_.exampleData)) return false;
         feedback_="Position added";return true;
     } catch(const std::exception& e) { feedback_="Error: "+std::string(e.what());return false; }
 }
