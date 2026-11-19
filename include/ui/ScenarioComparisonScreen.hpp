@@ -1,11 +1,16 @@
 #pragma once
+#include "AppController.hpp"
+#include "ftxui.hpp"
+#include <functional>
 
 namespace risktree::ui {
-
-// TODO: Implement the FTXUI screen; keep financial calculations in core classes.
 class ScenarioComparisonScreen {
 public:
-    ScenarioComparisonScreen() = default;
+    explicit ScenarioComparisonScreen(const AppController& app);
+    void refresh();
+    ftxui::Component component(std::function<ftxui::Dimensions()> dimensions);
+private:
+    struct State;
+    std::shared_ptr<State> state_;
 };
-
-} // namespace risktree::ui
+}

@@ -1,4 +1,5 @@
 #include "ui/Charts.hpp"
+#include "ui/ScenarioComparisonScreen.hpp"
 #include "ui/AppTerminal.hpp"
 #include "ui/DashboardScreen.hpp"
 #include "ui/PortfolioScreen.hpp"
@@ -75,14 +76,17 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
     auto portfolioPane=editor.component(back);
     auto historyPane=historical.component(back,paneDimensions);
     auto scenarioPane=whatIf.component(back,paneDimensions);
-    auto pages=Container::Tab({general,portfolioPane,historyPane,scenarioPane},&fields->page);
-    auto select=[&,fields,editor,historical,whatIf](int index) mutable {
+    ScenarioComparisonScreen comparison(controller);
+    auto comparisonPane=comparison.component(paneDimensions);
+    auto pages=Container::Tab({general,portfolioPane,historyPane,scenarioPane,comparisonPane},&fields->page);
+    auto select=[&,fields,editor,historical,whatIf,comparison](int index) mutable {
         controller.selectScreen(index);
         fields->selected=index;
-        fields->page=index>=1 && index<=3 ? index : 0;
+        fields->page=index>=1 && index<=4 ? index : 0;
         fields->viewport.position=0;
         if(index==1) editor.refresh();
         if(index==2) historical.refresh();
+        if(index==4) comparison.refresh();
         if(index==3 && fields->scenarioRevision!=controller.state().revision) {
             whatIf.refresh();
             fields->scenarioRevision=controller.state().revision;

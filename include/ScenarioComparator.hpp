@@ -9,6 +9,8 @@ struct NamedScenario {
     ScenarioResult result;
 };
 
+std::vector<NamedScenario> defaultScenarios(const ScenarioEngine& engine);
+
 enum class ScenarioSort { Name, FinalValue, ReturnRate, MaxDrawdown, MaxLoss };
 
 struct ScenarioComparisonRow {
