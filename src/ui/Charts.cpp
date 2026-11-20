@@ -1,6 +1,6 @@
 #include "ui/Charts.hpp"
 #include <algorithm>
-#include <array>
+#include <utility>
 #include <cmath>
 #include <numbers>
 #include <iomanip>
@@ -8,6 +8,34 @@
 
 namespace risktree::ui {
 using namespace ftxui;
+namespace {
+// FTXUI's canvas element replaces the entire terminal cell, including the
+// background painted by its parent. Our plots only supply glyphs and ink.
+class ChartCanvas final : public ftxui::Node {
+public:
+    explicit ChartCanvas(Canvas drawing):drawing_(std::move(drawing)) {
+        requirement_.min_x=(drawing_.width()+1)/2;
+        requirement_.min_y=(drawing_.height()+3)/4;
+    }
+
+    void Render(Screen& screen) override {
+        const Box extent{box_.x_min,box_.x_min+requirement_.min_x-1,
+                         box_.y_min,box_.y_min+requirement_.min_y-1};
+        const Box visible=Box::Intersection(Box::Intersection(box_,extent),screen.stencil);
+        for(int y=visible.y_min;y<=visible.y_max;++y) {
+            for(int x=visible.x_min;x<=visible.x_max;++x) {
+                const auto source=drawing_.GetCell(x-box_.x_min,y-box_.y_min);
+                auto& target=screen.CellAt(x,y);
+                target.character=source.character;
+                if(source.foreground_color!=Color::Default)
+                    target.foreground_color=source.foreground_color;
+            }
+        }
+    }
+private:
+    Canvas drawing_;
+};
+}
 ButtonOption actionStyle(bool primary) {
     auto style=ButtonOption::Ascii();
     style.transform=[primary](const EntryState& state){
@@ -46,41 +74,26 @@ void LineChart::curve(const std::vector<Sample>& samples) {
     }
 }
 Element LineChart::render() const {
-    return canvas(canvas_)|size(WIDTH,EQUAL,width_)|size(HEIGHT,EQUAL,height_)|bgcolor(theme::card);
+    return std::make_shared<ChartCanvas>(canvas_)|size(WIDTH,EQUAL,width_)|size(HEIGHT,EQUAL,height_);
 }
 Element allocationRing(const std::vector<double>& boundaries,const std::vector<Color>& palette,const std::string& amount) {
-    constexpr int width=19,height=9;
-    auto sample=[&](double x,double halfRow) {
-        double dx=(x+0.5-width/2.0)/(width/2.0),dy=(halfRow+0.5-height)/height;
-        double radius=dx*dx+dy*dy;
-        if(radius<0.40 || radius>1) return theme::card;
-        double angle=std::atan2(dx,-dy)/(2*std::numbers::pi);
-        if(angle<0) angle+=1;
-        auto it=std::upper_bound(boundaries.begin(),boundaries.end(),angle);
-        auto index=std::min(static_cast<std::size_t>(it-boundaries.begin()),boundaries.size()-1);
-        return palette[index%palette.size()];
-    };
-    auto shade=[&](int x,int halfRow) {
-        Color mixed=theme::card;
-        int count=0;
-        for(double dx:{-0.35,0.0,0.35})for(double dy:{-0.35,0.0,0.35})
-            mixed=Color::Interpolate(1.f/++count,mixed,sample(x+dx,halfRow+dy));
-        return mixed;
-    };
-    Elements rows;
-    for(int y=0;y<height;++y) {
-        Elements row;
-        for(int x=0;x<width;++x) {
-            const int offset=x-(width-static_cast<int>(amount.size()))/2;
-            if(amount.size()<=10 && y==height/2 && offset>=0 && offset<static_cast<int>(amount.size())) {
-                row.push_back(text(amount.substr(offset,1))|color(theme::ink)|bgcolor(theme::card));
-                continue;
+    // Original dashboard geometry: 54 by 48 Braille dots (27 by 12 cells).
+    Canvas ring(54,48);
+    if(!boundaries.empty() && !palette.empty()) {
+        for(int y=0;y<ring.height();++y) {
+            for(int x=0;x<ring.width();++x) {
+                const double dx=(x-26.5)/26,dy=(y-23.5)/23;
+                const double radius=dx*dx+dy*dy;
+                if(radius<0.43 || radius>1)continue;
+                double turn=std::atan2(dx,-dy)/(2*std::numbers::pi);
+                if(turn<0)turn+=1;
+                const auto end=std::upper_bound(boundaries.begin(),boundaries.end(),turn);
+                const auto index=std::min(static_cast<std::size_t>(end-boundaries.begin()),boundaries.size()-1);
+                ring.DrawPoint(x,y,true,palette[index%palette.size()]);
             }
-            auto upper=shade(x,2*y),lower=shade(x,2*y+1);
-            row.push_back(text(upper==lower ? " " : "▀")|color(upper)|bgcolor(lower));
         }
-        rows.push_back(hbox(std::move(row)));
     }
-    return vbox(std::move(rows));
+    if(amount.size()<=16)ring.DrawText(27-static_cast<int>(amount.size()),24,amount,theme::ink);
+    return std::make_shared<ChartCanvas>(std::move(ring));
 }
 }
