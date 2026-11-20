@@ -7,12 +7,11 @@
 
 namespace risktree::ui {
 namespace {
-struct ImportForm {
-    std::string path, date, headerText="1", close, status;
-    std::vector<ImportTable> tables;
-    std::size_t sheet=0,header=0,row=0,revision=0;
+struct PickerState {
+    std::string status;
+    bool allowWorkbook=false;
     // Paths stay native until they are displayed in the UTF-8 terminal.
-    int pane=0, selectedFile=0;
+    int selectedFile=0;
     bool listRendered=false;
     std::filesystem::path directory;
     std::vector<std::filesystem::path> paths;
@@ -32,7 +31,7 @@ struct ImportForm {
             if(!entry.is_regular_file(error))continue;
             auto ext=displayPath(entry.path().extension());
             for(auto& c:ext)if(c>='A' && c<='Z')c+=32;
-            if(ext==".csv" || ext==".xlsx")files.push_back(entry.path());
+            if(ext==".csv" || (allowWorkbook && ext==".xlsx"))files.push_back(entry.path());
         }
         std::sort(folders.begin(),folders.end());
         std::sort(files.begin(),files.end());
@@ -48,10 +47,15 @@ struct ImportForm {
         paths=std::move(folders);
         filenames=std::move(names);
         selectedFile=selection;
-        pane=1;
         listRendered=false;
         status.clear();
     }
+};
+struct ImportForm {
+    int pane=0;
+    std::string path, date, headerText="1", close, status;
+    std::vector<ImportTable> tables;
+    std::size_t sheet=0,header=0,row=0,revision=0;
     ColumnMap columns{};
     std::vector<std::string> overrides;
     std::optional<ImportedData> preview;
@@ -80,7 +84,7 @@ struct ImportForm {
 // rendered and for mouse events within the visible, scrolled list.
 class FileList final : public ftxui::ComponentBase {
 public:
-    FileList(std::shared_ptr<ImportForm> form,std::function<void()> open)
+    FileList(std::shared_ptr<PickerState> form,std::function<void()> open)
         : form_(std::move(form)),open_(std::move(open)) {
         ftxui::MenuOption option;
         option.on_enter=open_;
@@ -101,11 +105,51 @@ public:
         return true;
     }
 private:
-    std::shared_ptr<ImportForm> form_;
+    std::shared_ptr<PickerState> form_;
     std::function<void()> open_;
     ftxui::Component menu_;
     ftxui::Box bounds_;
 };
+}
+FilePicker filePicker(bool allowWorkbook,std::function<void(std::string)> onSelect,std::function<void()> back) {
+    using namespace ftxui;
+    auto s=std::make_shared<PickerState>();
+    s->allowWorkbook=allowWorkbook;
+    auto choose=[s,onSelect] {
+        try {
+            if(s->paths.empty())return;
+            const auto path=s->paths.at(s->selectedFile);
+            if(std::filesystem::is_directory(path))s->listFiles(path);
+            else onSelect(PickerState::displayPath(path));
+        } catch(const std::exception& e){s->status=localizedStatus(e.what());}
+    };
+    auto list=std::make_shared<FileList>(s,choose);
+    auto goUp=[s,list] {
+        if(!s->hasParent())return;
+        try {
+            s->listFiles(s->directory.parent_path(),s->directory);
+            list->TakeFocus();
+        } catch(const std::exception& e){s->status=localizedStatus(e.what());}
+    };
+    auto up=Maybe(Button(&tr("Up one folder"),goUp,actionStyle()),[s]{return s->hasParent();});
+    auto select=Button(&tr("Open file"),choose,actionStyle());
+    auto done=Button(&tr("Back"),std::move(back),actionStyle());
+    auto fileActions=Container::Horizontal({select,done});
+    auto controls=Container::Vertical({list,up,fileActions});
+    auto picker=Renderer(controls,[=]{
+        auto parent=s->hasParent() ? up->Render() : text(tr("Up one folder"))|dim;
+        return vbox({hbox({parent,text("  "),text(PickerState::displayPath(s->directory))|bold|focusPositionRelative(1,0)|xframe|xflex}),
+            list->Render(),
+            fileActions->Render(),paragraph(s->status)})|border;
+    });
+    picker=CatchEvent(picker,[goUp](Event e){
+        if(e!=Event::Special("\x1b[1;3A"))return false;
+        goUp();return true;
+    });
+    return {picker,[s] {
+        try {s->listFiles(s->directory.empty() ? std::filesystem::current_path() : s->directory);}
+        catch(const std::exception& e){s->status=localizedStatus(e.what());}
+    }};
 }
 ftxui::Component importScreen(AppController& app,std::function<void()> back,
     std::vector<std::weak_ptr<ftxui::ComponentBase>>& inputs) {
@@ -125,7 +169,11 @@ ftxui::Component importScreen(AppController& app,std::function<void()> back,
         if(s->date.empty() && app.state().historical) s->date=app.state().historical->endDate;
     };
     auto open=button(tr("Open file"),openFile);
-    auto browseFiles=button(tr("Browse"),[s]{s->listFiles(s->directory.empty()?std::filesystem::current_path():s->directory);});
+    auto picker=filePicker(true,[s,openFile](std::string selected){
+        s->path=std::move(selected);s->pane=0;
+        try {openFile();} catch(const std::exception& e){s->status=localizedStatus(e.what());}
+    },[s]{s->pane=0;});
+    auto browseFiles=button(tr("Browse"),[s,refresh=picker.refresh]{refresh();s->pane=1;});
     auto sheetButton=button(tr("Next sheet"),[s]{if(!s->tables.empty()){s->sheet=(s->sheet+1)%s->tables.size();s->selectSheet();}});
     auto nextSheet=Maybe(sheetButton,[s]{return s->tables.size()>1;});
     auto mode=button(tr("Switch type"),[s]{s->invalidate();s->kind=s->kind==ImportKind::Holdings ? ImportKind::History : ImportKind::Holdings;});
@@ -193,37 +241,6 @@ ftxui::Component importScreen(AppController& app,std::function<void()> back,
         lines.push_back(actions->Render());lines.push_back(paragraph(s->status)|color(theme::warning));
         return vbox(std::move(lines))|border;
     });
-    auto choose=[s,openFile] {
-        try {
-            if(s->paths.empty())return;
-            const auto path=s->paths.at(s->selectedFile);
-            if(std::filesystem::is_directory(path))s->listFiles(path);
-            else{s->path=ImportForm::displayPath(path);s->pane=0;openFile();}
-        } catch(const std::exception& e){s->status=localizedStatus(e.what());}
-    };
-    auto list=std::make_shared<FileList>(s,choose);
-    auto goUp=[s,list] {
-        if(!s->hasParent())return;
-        try {
-            s->listFiles(s->directory.parent_path(),s->directory);
-            list->TakeFocus();
-        } catch(const std::exception& e){s->status=localizedStatus(e.what());}
-    };
-    auto up=Maybe(button(tr("Up one folder"),goUp),[s]{return s->hasParent();});
-    auto select=button(tr("Open file"),choose);
-    auto done=button(tr("Back"),[s]{s->pane=0;});
-    auto fileActions=Container::Horizontal({select,done});
-    auto controls=Container::Vertical({list,up,fileActions});
-    auto picker=Renderer(controls,[=]{
-        auto parent=s->hasParent() ? up->Render() : text(tr("Up one folder"))|dim;
-        return vbox({hbox({parent,text("  "),text(ImportForm::displayPath(s->directory))|bold|focusPositionRelative(1,0)|xframe|xflex}),
-            list->Render(),
-            fileActions->Render(),paragraph(s->status)})|border;
-    });
-    picker=CatchEvent(picker,[goUp](Event e){
-        if(e!=Event::Special("\x1b[1;3A"))return false;
-        goUp();return true;
-    });
-    return Container::Tab({form,picker},&s->pane);
+    return Container::Tab({form,picker.view},&s->pane);
 }
 }

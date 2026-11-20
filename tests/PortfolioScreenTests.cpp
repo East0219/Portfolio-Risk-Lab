@@ -173,7 +173,7 @@ void runPortfolioScreenTests() {
         check(!imported.updatePosition("005930",{"005930",9,100},PricePoint{"2026-02-30",55}));
         check(imported.state().revision==revision && imported.state().historical->endValue==144546);
 
-        const auto pickerRoot=dir/std::to_string(width);
+        const auto pickerRoot=dir/std::to_string(width)/std::filesystem::path(u8"개인 장부");
         const auto child=pickerRoot/"ZZ-folder";
         std::filesystem::create_directories(child);
         std::filesystem::create_directory(pickerRoot/"AA-empty");
@@ -200,6 +200,26 @@ void runPortfolioScreenTests() {
         const auto atRoot=contents();
         clickLabel("Up one folder");
         check(contents()==atRoot);
+        clickLabel("Back");clickLabel("Back");clickLabel("Manage files");
+        auto replaceFilename=[&](const std::string& oldName,const std::string& newName){
+            clickLabel(oldName);ui->OnEvent(Event::End);
+            for(std::size_t i=0;i<oldName.size();++i)ui->OnEvent(Event::Backspace);
+            for(char c:newName)ui->OnEvent(Event::Character(c));
+        };
+        replaceFilename("portfolio.csv","my-book.csv");
+        replaceFilename("prices.csv","my-history.csv");
+        clickLabel("Save CSV");clickLabel("Confirm change");
+        check(std::filesystem::exists("my-book.csv") && std::filesystem::exists("my-history.csv"));
+        clickLabel("Restore example");clickLabel("Confirm change");
+        check(imported.state().exampleData);
+        clickLabel("Manage files");
+        replaceFilename("my-book.csv","other-book.csv");
+        replaceFilename("my-history.csv","other-history.csv");
+        clickLabel("Browse holdings");clickLabel("my-book.csv");
+        clickLabel("Browse prices");clickLabel("my-history.csv");
+        clickLabel("Load CSV");clickLabel("Confirm change");
+        check(!imported.state().exampleData && imported.state().historical->endValue==144546);
+        clickLabel("Import CSV / Excel");check(contents().find("Import table")!=std::string::npos);
     }
     std::cout<<"PortfolioScreen: "<<checks<<" checks passed.\n";
 }

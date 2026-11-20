@@ -27,11 +27,12 @@ struct PortfolioScreen::Impl {
     std::vector<std::string> entries;
     std::optional<PortfolioAction> action;
     std::optional<Position> position;
-    std::string target,savedHoldings,savedPrices,day;
+    std::string target,day;
+    std::filesystem::path savedHoldings,savedPrices;
     std::optional<PricePoint> initial;
     std::optional<double> close;
     ftxui::Box acceptBox,cancelBox;
-    bool cancelSelected=false;
+    bool cancelSelected=false,choosingPrices=false;
     int page=0,observation=0;
     std::vector<std::string> dates;
     void selectDay() {
@@ -99,14 +100,15 @@ bool PortfolioScreen::stage(PortfolioAction action) {
             s.target=s.app.state().portfolio.at(static_cast<std::size_t>(s.selected)).ticker;break;
         case PortfolioAction::Save: case PortfolioAction::Load:
             if(s.holdings.empty() || s.prices.empty()) throw std::invalid_argument("Both CSV paths are required");
-            s.savedHoldings=s.holdings;s.savedPrices=s.prices;break;
+            s.savedHoldings=std::u8string(s.holdings.begin(),s.holdings.end());
+            s.savedPrices=std::u8string(s.prices.begin(),s.prices.end());break;
         default: throw std::invalid_argument("Invalid portfolio action");
         }
         s.action=action;s.cancelSelected=false;
         const auto& label=action==PortfolioAction::Add ? tr("ADD ") : action==PortfolioAction::Change ? tr("CHANGE ") :
             action==PortfolioAction::Delete ? tr("DELETE ") : action==PortfolioAction::Save ? tr("SAVE CSV ") : tr("LOAD CSV ");
         const auto detail=s.position ? s.position->ticker+tr(" qty=")+number(s.position->quantity)+tr(" cost=")+number(s.position->averageCost)
-            : action==PortfolioAction::Delete ? s.target : s.savedHoldings+" + "+s.savedPrices;
+            : action==PortfolioAction::Delete ? s.target : s.holdings+" + "+s.prices;
         s.feedback=std::string(tr("Confirm "))+label+detail+tr("? Enter = confirm | Esc = cancel");
         if(s.position && s.initial)s.feedback+="   "+s.initial->date+"   "+tr("Close")+" "+number(s.initial->close);
         if(action==PortfolioAction::Demo) s.feedback=tr("Restore example")+"? Enter / Esc";
@@ -153,7 +155,7 @@ ftxui::Component PortfolioScreen::component(std::function<void()> back) {
     auto newBook=Button(&tr("New portfolio"),[self]() mutable{self.stage(PortfolioAction::New);},actionStyle());
     auto leave=Button(&tr("Back"),std::move(back));
     auto buttons=Container::Horizontal({add,change,remove,leave});
-    auto files=Button(&tr("Manage files"),[s]{s->page=3;},actionStyle());
+    auto files=Button(&tr("Manage files"),[s]{s->feedback.clear();s->page=3;},actionStyle());
     auto import=Button(&tr("Import table"),[s]{s->page=2;},actionStyle());
     auto tools=Container::Horizontal({pricePage,files,import});
     s->inputs={ticker,quantity,cost,category,holdings,prices,date,close};
@@ -189,12 +191,27 @@ ftxui::Component PortfolioScreen::component(std::function<void()> back) {
     auto leaveFiles=Button(&tr("Back"),[s]{s->page=0;},actionStyle());
     auto fileActions=Container::Horizontal({save,load});
     auto resetActions=Container::Horizontal({newBook,restore,leaveFiles});
-    auto filePage=Renderer(Container::Vertical({holdings,prices,fileActions,resetActions}),[=]{
-        return vbox({text(tr("Manage files"))|bold|color(theme::history),
-            text(tr("Holdings CSV")),holdings->Render(),text(tr("Prices CSV")),prices->Render(),
-            fileActions->Render(),separator(),resetActions->Render(),paragraph(localizedStatus(s->feedback))})|border;
+    auto picker=filePicker(false,[s](std::string path){
+        (s->choosingPrices ? s->prices : s->holdings)=std::move(path);
+        s->page=3;
+    },[s]{s->page=3;});
+    auto browsePath=[s,refresh=picker.refresh](bool prices){
+        s->choosingPrices=prices;refresh();s->page=4;
+    };
+    auto findHoldings=Button(&tr("Browse holdings"),[browsePath]{browsePath(false);},actionStyle());
+    auto findPrices=Button(&tr("Browse prices"),[browsePath]{browsePath(true);},actionStyle());
+    auto holdingRow=Container::Horizontal({holdings,findHoldings});
+    auto priceRow=Container::Horizontal({prices,findPrices});
+    auto importExternal=Button(&tr("Import CSV / Excel"),[s]{s->page=2;},actionStyle());
+    auto filePage=Renderer(Container::Vertical({holdingRow,priceRow,fileActions,importExternal,resetActions}),[=]{
+        return vbox({text(tr("Portfolio files"))|bold|color(theme::history),
+            paragraph(tr("Save or reopen your holdings and price history together. Type new filenames to save another copy.")),
+            text(tr("Holdings CSV")),hbox({holdings->Render()|bgcolor(theme::paper)|flex,findHoldings->Render()}),
+            text(tr("Prices CSV")),hbox({prices->Render()|bgcolor(theme::paper)|flex,findPrices->Render()}),
+            fileActions->Render(),paragraph(localizedStatus(s->feedback))|color(theme::warning),
+            separator(),importExternal->Render(),separator(),resetActions->Render()})|border|bgcolor(theme::card);
     });
-    auto pages=Container::Tab({renderer,history,importer,filePage},&s->page);
+    auto pages=Container::Tab({renderer,history,importer,filePage,picker.view},&s->page);
     auto surface=Renderer(pages,[s,self,pages]{
         if(!self.pending())return pages->Render();
         auto action=[](const std::string& label,bool selected,Box& box){
