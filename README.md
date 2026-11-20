@@ -13,7 +13,7 @@
 
 [대시보드 렌더링](docs/screens/dashboard-after.png) · [가정 시뮬레이션 렌더링](docs/screens/what-if.png)
 
-데이터 예제는 `data/example_broker.csv`와 `data/example_broker.xlsx`입니다. 차트는 표시 좌표에만 단조 3차 보간을 적용하며 일별 가격·MDD는 관측값으로 계산합니다. 터미널의 글자 셀을 8단계 블록과 전경·배경색으로 표현합니다. 색상과 경계의 선명도는 터미널·글꼴의 영향을 받습니다.
+데이터 예제는 `data/example_broker.csv`와 `data/example_broker.xlsx`입니다. 시계열 차트는 FTXUI Canvas로 일별 관측점을 찍고 이웃한 점을 직선으로 연결합니다. 색상과 경계의 선명도는 터미널·글꼴의 영향을 받습니다.
 
 화면 구성은 [Apple 주식의 차트 탐색](https://support.apple.com/en-za/guide/stocks/stc4cfc704df/mac)과 [Portfolio Performance의 보유 내역 표](https://help.portfolio-performance.info/en/reference/view/reports/statement/)를 참고했습니다.
 
@@ -140,11 +140,13 @@ Oscillating은 등락 반복 경로입니다. 각 계산은 원본 기준에서 
 Open What-if 버튼이나 W로 가격 편집 화면을 엽니다. 위쪽 선은 선택 종목의 가격이고 큰 화면의 아래쪽 선은 전체 평가액입니다. 작은 화면은 선택 날짜 평가액을 숫자로 표시하고, Z로 확대하면 두 곡선을 함께 볼 수 있습니다.
 세로선이 기준일입니다. 차트 위에서 휠을 굴리거나 PageUp/PageDown으로 과거를 탐색하고 Today 또는 Home으로 돌아옵니다.
 
+과거 점을 클릭해 위아래로 드래그하면 그 종목의 해당 날짜만 수정됩니다. 놓으면 가정에 적용되며 드래그 중 Esc는 취소입니다. P로 과거, F로 미래를 고르고 이전일·다음일 또는 [·]로 이동하세요. 과거 가격 입력란에서 Enter로 적용하고 Delete로 원래 가격을 복원합니다. 원본 장부와 기준일은 유지됩니다.
+
 미래 날짜를 클릭하고 위아래로 끌면 이웃 목표점까지 가격이 완만한 3차 곡선으로 연결됩니다. Z로 차트를 확대하거나 축소할 수 있습니다. 마지막 목표점 뒤에는 가격을 유지합니다.
 키보드에서는 입력창 밖에서 [ 또는 ]로 날짜를 고르고 Tab으로 price / % 입력란에 이동합니다.
 가격(예: 80) 또는 기준일 대비 변동률(예: -20%)을 입력하고 Enter를 누릅니다.
 Delete로 선택 날짜의 목표점을 제거하고 Reset 또는 R로 초기 가정을 복원합니다.
-프리셋이나 패턴을 다시 선택하면 그린 경로를 초기화합니다. Summary에서 매입 원가 대비 손익과 낙폭 발생일을 확인합니다.
+프리셋이나 패턴을 다시 선택하면 그린 경로를 초기화합니다. 요약에서 적용 전후 평가액과 과거 가정 MDD·미래 MDD를 확인합니다.
 
 Contributions는 종목별 시나리오 손익 변화와 전체 수익률 기여도를 표시합니다.
 Future prices는 선택 종목의 날짜별 가격과 포트폴리오 가치를 표시합니다.

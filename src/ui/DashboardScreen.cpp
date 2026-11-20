@@ -61,7 +61,7 @@ ftxui::Element DashboardScreen::render(int width, bool byClass) const {
     std::vector<LineChart::Sample> trace;
     for(const auto& point:state.valueCurve)
         trace.push_back({span>0 ? (point.close-low)/span : 0.5,theme::history});
-    chart.curve(trace,true);
+    chart.curve(trace);
     auto historyPanel=window(text(tr("Historical value")),vbox({chart.render(),
         paragraph(history.startDate+" -> "+history.endDate),
         paragraph(tr("Scale: ")+displayNumber(low)+" .. "+displayNumber(high)),

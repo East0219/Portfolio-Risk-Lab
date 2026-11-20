@@ -11,6 +11,9 @@ public:
     explicit WhatIfScreen(const AppController&);
     void refresh();
     void endDrag();
+    bool cancelHistoricalDrag();
+    bool setPastPrice(std::size_t observation,std::optional<double> price);
+    [[nodiscard]] double pastDrawdown() const;
     bool setPreset(ScenarioPreset);
     bool setPattern(ScenarioPattern);
     bool setChange(std::string_view ticker,std::string percent);
@@ -23,7 +26,7 @@ public:
     [[nodiscard]] const std::optional<ScenarioResult>& result() const;
     [[nodiscard]] const std::optional<ScenarioSummary>& summary() const;
     [[nodiscard]] const std::vector<WhatIfCurvePoint>& curve() const;
-    [[nodiscard]] ftxui::Element renderOverview(int width) const;
+    [[nodiscard]] ftxui::Element renderOverview(int width,int height=24) const;
     ftxui::Component component(std::function<void()> back,
         std::function<ftxui::Dimensions()> dimensions=ftxui::Terminal::Size);
 private:
