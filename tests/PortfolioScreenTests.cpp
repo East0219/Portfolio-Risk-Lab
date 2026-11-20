@@ -32,7 +32,12 @@ void runPortfolioScreenTests() {
         editor.setForm(input);check(!editor.stage(PortfolioAction::Add));check(!editor.pending());
         check(editor.feedback().find("Error:")!=std::string::npos);
     }
-    editor.setForm({"A","1","1"});check(!editor.stage(PortfolioAction::Add));
+    editor.setForm({"A","1","1"});check(editor.stage(PortfolioAction::Add));
+    check(app.state().portfolio.at(0).quantity==1);
+    check(editor.confirm());
+    check(app.state().portfolio.at(0).quantity==2 && app.state().portfolio.at(0).averageCost==4.5);
+    check(app.updatePosition("A",{"A",1,8}));
+    editor.refresh();editor.select(1);
     editor.setForm({"C","1","1"});check(editor.stage(PortfolioAction::Change));check(editor.confirm());
     check(app.state().portfolio.at(1).ticker=="C" && app.state().history[1].ticker()=="C");
     editor.setForm({"B","3","18"});check(editor.stage(PortfolioAction::Change));check(editor.confirm());

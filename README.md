@@ -21,7 +21,7 @@
 
 사용자 프로그램의 메뉴는 Dashboard, Portfolio, Historical Analysis,
 What-if Simulator, Scenario Comparison, Help / Exit의 6개입니다.
-숫자 1~6으로 이동하며 도움말 단축키 h/?는 6번 화면입니다.
+숫자 1~6으로 이동하며 도움말 단축키 h/?는 6번 화면입니다. 입력창에서는 Enter로 값을 적용하고 상단 탐색으로 돌아옵니다. Tab과 Shift+Tab은 다음·이전 항목으로 이동합니다. 보유 화면에서 기존 종목의 추가를 확정하면 수량을 합하고 수량으로 가중한 평균 매수가를 계산합니다. 수정은 보유 수량 자체를 교체합니다.
 `risktree --help`, `risktree --demo`는 유지하며 `risktree --benchmark`는 지원하지 않습니다.
 일반 `make`는 벤치마크 구현을 컴파일/링크하지 않습니다.
 

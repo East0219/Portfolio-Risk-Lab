@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cmath>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -82,8 +83,22 @@ bool PortfolioScreen::stage(PortfolioAction action) {
             auto trial=s.app.state().portfolio;
             s.initial.reset();
             if(!s.form.close.empty()) s.initial=PricePoint{s.form.date,parse(s.form.close)};
+            s.target.clear();
             if(action==PortfolioAction::Add) {
-                trial.add(p);
+                if(const auto existing=trial.find(p.ticker)) {
+                    const auto& held=trial.at(*existing);
+                    const long double quantity=static_cast<long double>(held.quantity)+p.quantity;
+                    const long double cost=(static_cast<long double>(held.quantity)*held.averageCost+
+                        static_cast<long double>(p.quantity)*p.averageCost)/quantity;
+                    if(quantity>std::numeric_limits<double>::max() || !std::isfinite(cost))
+                        throw std::overflow_error("Portfolio arithmetic overflow");
+                    // Validate the submitted quantity and cost before aggregation.
+                    Portfolio submitted{{p}};
+                    s.target=p.ticker;
+                    p.quantity=static_cast<double>(quantity);
+                    p.averageCost=static_cast<double>(cost);
+                    trial.update(s.target,p);
+                } else trial.add(p);
             }
             else {
                 s.target=s.app.state().portfolio.at(static_cast<std::size_t>(s.selected)).ticker;
@@ -123,7 +138,10 @@ bool PortfolioScreen::confirm() {
     auto& s=*impl_;if(!s.action) {s.feedback="No action to confirm";return false;}
     bool ok=false;
     switch(*s.action) {
-    case PortfolioAction::Add: ok=s.app.addPosition(*s.position,s.initial);break;
+    case PortfolioAction::Add:
+        ok=s.target.empty() ? s.app.addPosition(*s.position,s.initial) :
+            s.app.updatePosition(s.target,*s.position,s.initial);
+        break;
     case PortfolioAction::Change: ok=s.app.updatePosition(s.target,*s.position,s.initial);break;
     case PortfolioAction::Delete: ok=s.app.removePosition(s.target);break;
     case PortfolioAction::Demo: ok=s.app.resetDemo();s.page=0;break;
