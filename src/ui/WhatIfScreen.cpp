@@ -29,6 +29,8 @@ struct WhatIfScreen::Impl {
     int preset=1,pattern=0,ticker=0,detail=0,scroll=0;
     std::vector<std::string> tickers,rates;
     std::string rateText,feedback;
+    std::shared_ptr<const ScenarioResult> custom;
+    std::size_t revision=0;
     std::optional<ScenarioEngine> engine;
     std::optional<ScenarioResult> result;
     std::optional<ScenarioSummary> summary;
@@ -58,6 +60,7 @@ struct WhatIfScreen::Impl {
 WhatIfScreen::WhatIfScreen(const AppController& app):impl_(std::make_shared<Impl>(app)) {refresh();}
 void WhatIfScreen::refresh() {
     auto& s=*impl_;s.engine.reset();s.result.reset();s.summary.reset();s.curve.clear();s.tickers.clear();s.rates.clear();s.past.clear();
+    s.custom.reset();s.revision=s.app.state().revision;
     s.dragOriginal.reset();endDrag();s.zoom=false;s.original.clear();s.assumed.clear();s.quantities.clear();s.pastRisk={};
     s.preset=1;s.pattern=0;s.ticker=0;s.detail=0;s.scroll=0;s.rateText="0";s.example=s.app.state().exampleData;
     try {
@@ -128,6 +131,7 @@ bool WhatIfScreen::apply() {
             const auto& point=generated.values().at(day);s.curve.push_back({point.date,point.close,true});
         }
         s.result=std::move(generated);s.summary=std::move(summary);
+        if(s.preset==3)s.custom=std::make_shared<const ScenarioResult>(*s.result);
         s.feedback="Assumptions only. Fixed holdings; no fees/taxes/dividends.";return true;
     } catch(const std::exception& e) {s.feedback="Error: "+std::string(e.what());return false;}
 }
@@ -142,7 +146,7 @@ bool WhatIfScreen::setTarget(int day,std::optional<double> price) {
         s.targets[s.ticker]=targets;
         s.drawn[s.ticker]=true;
         s.summary=s.result->summary();
-        s.preset=3;
+        s.preset=3;s.custom=std::make_shared<const ScenarioResult>(*s.result);
         for(std::size_t d=1;d<=30;++d)
             s.curve[s.past.size()+d-1].value=s.result->values().at(d).close;
         s.feedback="Target applied";
@@ -180,6 +184,9 @@ bool WhatIfScreen::cancelHistoricalDrag() {
     setPastPrice(s.hover,s.dragOriginal);
     s.dragOriginal.reset();s.dragging=false;s.capture.reset();
     s.feedback="Cancelled";return true;
+}
+std::shared_ptr<const ScenarioResult> WhatIfScreen::latestCustom() const {
+    return impl_->revision==impl_->app.state().revision ? impl_->custom : nullptr;
 }
 bool WhatIfScreen::typing() const {const auto input=impl_->input.lock();const auto exact=impl_->targetInput.lock();return (input && input->Focused()) || (exact && exact->Focused());}
 const std::string& WhatIfScreen::feedback() const {return impl_->feedback;}

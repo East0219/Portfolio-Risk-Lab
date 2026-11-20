@@ -7,7 +7,7 @@ namespace risktree::ui {
 class ScenarioComparisonScreen {
 public:
     explicit ScenarioComparisonScreen(const AppController& app);
-    void refresh();
+    void refresh(std::shared_ptr<const ScenarioResult> custom={});
     ftxui::Component component(std::function<ftxui::Dimensions()> dimensions);
 private:
     struct State;

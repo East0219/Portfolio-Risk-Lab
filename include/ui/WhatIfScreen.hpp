@@ -12,6 +12,7 @@ public:
     void refresh();
     void endDrag();
     bool cancelHistoricalDrag();
+    [[nodiscard]] std::shared_ptr<const ScenarioResult> latestCustom() const;
     bool setPastPrice(std::size_t observation,std::optional<double> price);
     [[nodiscard]] double pastDrawdown() const;
     bool setPreset(ScenarioPreset);
