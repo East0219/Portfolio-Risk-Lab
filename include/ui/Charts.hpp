@@ -20,6 +20,7 @@ public:
     // describes the segment ending at that observation.
     struct Sample {double level; ftxui::Color ink; bool edited=false;};
     void curve(const std::vector<Sample>& samples);
+    void label(int column,int row,const std::string& value);
     ftxui::Element render() const;
 private:
     int width_,height_;

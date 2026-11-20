@@ -49,7 +49,7 @@ struct WhatIfScreen::Impl {
     bool moved=false;
     ftxui::Box previousBox,nextBox;
     ftxui::Box priceBox,valueBox,homeBox,deleteBox,resetBox;
-    int day=1, start=0, end=0, hover=0;
+    int day=0, start=0, end=0, hover=0;
     bool dragging=false,example=true,zoom=false;
     ftxui::Box zoomBox;
     ftxui::CapturedMouse capture;
@@ -67,7 +67,7 @@ void WhatIfScreen::refresh() {
         if(!s.app.state().historical) {s.feedback="No holdings/common history; load portfolio first";return;}
         s.targets.assign(s.app.state().portfolio.size(),{});
         s.drawn.assign(s.targets.size(),false);
-        s.day=1; s.dragging=false; s.exact.clear();
+        s.day=0; s.dragging=false; s.exact.clear();
         s.engine.emplace(s.app.state().portfolio,s.app.state().history);
         for(const auto& holding:s.app.state().portfolio.positions()) {
             s.tickers.push_back(holding.ticker);s.rates.push_back("0");s.quantities.push_back(holding.quantity);
@@ -297,7 +297,7 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
     };
     InputOption targetOptions;targetOptions.multiline=false;
     targetOptions.on_enter=[self,s]() mutable {
-        if(!s->result || s->exact.empty()) return;
+        if(!s->result || s->exact.empty() || s->day==0) return;
         try {
             const bool relative=s->exact.back()=='%';
             std::string value=relative ? s->exact.substr(0,s->exact.size()-1) : s->exact;
@@ -345,6 +345,8 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
         }
         const int baseline=static_cast<int>(s->past.size())-1;
         const bool past=s->day<0 && baseline+s->day>=0;
+        const bool edited=past ? s->assumed[s->ticker][baseline+s->day]!=s->original[s->ticker][baseline+s->day] :
+            s->day>0 && bool(s->targets[s->ticker][s->day]);
         auto arrow=[](const std::string& label,bool enabled,Box& box) {
             return text(label)|color(enabled ? theme::history : theme::grid)|reflect(box);
         };
@@ -353,14 +355,14 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
             presets->Render()|xframe,
             patterns->Render()|xframe,hbox({tickers->Render()|xframe|flex,text(tr(" Preset %: ")),rate->Render()|size(WIDTH,EQUAL,12)}),
             details->Render(),body|flex,
-            hbox({arrow(tr("< Prev "),past ? s->day> -baseline : s->day>1,s->previousBox),
-                text(past ? s->past[baseline+s->day].date : tr("Day ")+std::to_string(s->day)),
-                arrow(tr(" Next >"),past ? s->day< -1 : s->day<30,s->nextBox),
+            hbox({arrow(tr("< Prev "),s->day> -baseline,s->previousBox),
+                text(!s->result || s->past.empty() ? "" : s->day<=0 ? s->past[baseline+s->day].date : s->result->values().at(s->day).date),
+                arrow(tr(" Next >"),s->day<30,s->nextBox),
                 text(past ? tr("Assumed close") : ""),exact->Render()|size(WIDTH,EQUAL,10),
                 s->detail==0 ? text(tr("  [Today]"))|reflect(s->homeBox) : text(""),
-                text(tr("  [Delete]"))|reflect(s->deleteBox),text(tr("  [Reset]"))|reflect(s->resetBox)}),
+                text(tr("  [Undo day]"))|color(edited ? theme::history : theme::grid)|reflect(s->deleteBox),text(tr("  [Reset]"))|reflect(s->resetBox)}),
             hbox({leave->Render(),text(language()==Language::Korean ? " [Z] 확대" : " [Z] Zoom")|reflect(s->zoomBox),text("   "+localizedStatus(s->feedback))}),
-            text(tr("P past / F future | wheel pan | Enter apply | Esc back"))})|border|color(theme::ink)|bgcolor(theme::paper)|selectionStyleReset;
+            text(s->day==0 ? tr("Base date fixed | Enter applies, Tab moves focus") : tr("100 = price 100 | -10% = original price minus 10%"))})|border|color(theme::ink)|bgcolor(theme::paper)|selectionStyleReset;
     });
     return CatchEvent(renderer,[s,self](Event event) mutable {
         if(event==Event::Escape && self.cancelHistoricalDrag())return true;
@@ -384,7 +386,7 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
         if(s->result) {
             const int baseline=static_cast<int>(s->past.size())-1;
             const int maxStart=std::max(0,baseline+30-40);
-            if((!s->zoom && press && s->deleteBox.Contain(event.mouse().x,event.mouse().y)) || (shortcut && event==Event::Delete))
+            if(s->day!=0 && ((!s->zoom && press && s->deleteBox.Contain(event.mouse().x,event.mouse().y)) || (shortcut && event==Event::Delete)))
                 return s->day<0 ? self.setPastPrice(baseline+s->day,{}) : self.setTarget(s->day,{});
             if(shortcut && event==Event::Character('p') && baseline>0) {
                 s->day=-1;s->hover=baseline-1;s->start=maxStart;s->exact.clear();return true;
@@ -398,7 +400,7 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
                 (!s->zoom && press && s->nextBox.Contain(event.mouse().x,event.mouse().y));
             if(prev || next) {
                 int delta=next ? 1 : -1;
-                s->day=s->day<0 ? std::clamp(s->day+delta,-baseline,-1) : std::clamp(s->day+delta,1,30);
+                s->day=std::clamp(s->day+delta,-baseline,30);
                 s->hover=baseline+s->day;s->start=std::clamp(s->hover-20,0,maxStart);s->exact.clear();return true;
             }
             if(s->detail==0 && event.is_mouse()) {
@@ -409,7 +411,7 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
                     s->start=std::clamp(s->start+(m.button==Mouse::WheelUp ? -5 : 5),0,maxStart);
                     return true;
                 }
-                if(!s->zoom && press && s->homeBox.Contain(m.x,m.y)) {s->start=maxStart;return true;}
+                if(!s->zoom && press && s->homeBox.Contain(m.x,m.y)) {s->day=0;s->hover=baseline;s->exact.clear();s->start=maxStart;return true;}
                 const bool release=s->dragging && m.motion==Mouse::Released;
                 if(over || s->dragging) {
                     auto& box=price || s->dragging ? s->priceBox : s->valueBox;
