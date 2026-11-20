@@ -38,7 +38,14 @@ struct WhatIfScreen::Impl {
     std::weak_ptr<ftxui::ComponentBase> input;
     std::vector<PriceTargets> targets;
     std::vector<bool> drawn;
-    std::vector<PriceSeries> history;
+    // Prices are aligned by holding and common observation, independent of the ledger.
+    std::vector<std::vector<double>> original,assumed;
+    std::vector<double> quantities;
+    SegmentTree pastRisk;
+    std::optional<double> dragOriginal;
+    int dragY=0;
+    bool moved=false;
+    ftxui::Box previousBox,nextBox;
     ftxui::Box priceBox,valueBox,homeBox,deleteBox,resetBox;
     int day=1, start=0, end=0, hover=0;
     bool dragging=false,example=true,zoom=false;
@@ -51,20 +58,32 @@ struct WhatIfScreen::Impl {
 WhatIfScreen::WhatIfScreen(const AppController& app):impl_(std::make_shared<Impl>(app)) {refresh();}
 void WhatIfScreen::refresh() {
     auto& s=*impl_;s.engine.reset();s.result.reset();s.summary.reset();s.curve.clear();s.tickers.clear();s.rates.clear();s.past.clear();
-    endDrag();s.zoom=false;
+    s.dragOriginal.reset();endDrag();s.zoom=false;s.original.clear();s.assumed.clear();s.quantities.clear();s.pastRisk={};
     s.preset=1;s.pattern=0;s.ticker=0;s.detail=0;s.scroll=0;s.rateText="0";s.example=s.app.state().exampleData;
     try {
         if(!s.app.state().historical) {s.feedback="No holdings/common history; load portfolio first";return;}
         s.targets.assign(s.app.state().portfolio.size(),{});
-        s.drawn.assign(s.targets.size(),false); s.history=s.app.state().history;
+        s.drawn.assign(s.targets.size(),false);
         s.day=1; s.dragging=false; s.exact.clear();
         s.engine.emplace(s.app.state().portfolio,s.app.state().history);
-        for(const auto& holding:s.app.state().portfolio.positions()) {s.tickers.push_back(holding.ticker);s.rates.push_back("0");}
+        for(const auto& holding:s.app.state().portfolio.positions()) {
+            s.tickers.push_back(holding.ticker);s.rates.push_back("0");s.quantities.push_back(holding.quantity);
+        }
         const auto& values=s.app.state().valueCurve;
 
         s.start=std::max(0,static_cast<int>(values.size())-11);
         s.hover=static_cast<int>(values.size())-1;
         s.past=values;
+        std::vector<double> totals;
+        for(const auto& point:values)totals.push_back(point.close);
+        s.pastRisk=SegmentTree(totals);
+        for(const auto& ticker:s.tickers) {
+            const auto& history=s.app.state().history;
+            const auto series=std::find_if(history.begin(),history.end(),[&](const auto& item){return item.ticker()==ticker;});
+            auto& row=s.original.emplace_back();
+            for(const auto& point:values)row.push_back(series->at(series->findDate(point.date).value()).close);
+        }
+        s.assumed=s.original;
         (void)apply();
     } catch(const std::exception& e) {s.feedback="Error: "+std::string(e.what());}
 }
@@ -133,16 +152,45 @@ bool WhatIfScreen::setTarget(int day,std::optional<double> price) {
         return false;
     }
 }
+bool WhatIfScreen::setPastPrice(std::size_t index,std::optional<double> price) {
+    auto& s=*impl_;
+    if(!s.result || s.past.empty() || index>=s.past.size()-1)return false;
+    const double close=price.value_or(s.original[s.ticker][index]);
+    try {
+        if(!std::isfinite(close) || close<=0)throw std::invalid_argument("Price must be finite and positive");
+        double total=0;
+        for(std::size_t i=0;i<s.assumed.size();++i) {
+            const double value=(i==std::size_t(s.ticker)?close:s.assumed[i][index])*s.quantities[i];
+            if(value<=0 || !std::isfinite(value))throw std::overflow_error("Portfolio arithmetic overflow");
+            total+=value;
+        }
+        s.pastRisk.update(index,total);
+        s.assumed[s.ticker][index]=close;
+        s.past[index].close=total;s.curve[index].value=total;
+        s.feedback="Target applied";return true;
+    } catch(const std::exception& e){s.feedback="Error: "+std::string(e.what());return false;}
+}
+double WhatIfScreen::pastDrawdown() const {
+    const auto& tree=impl_->pastRisk;
+    return tree.empty()?0:tree.query(0,tree.size())->maxDrawdown;
+}
+bool WhatIfScreen::cancelHistoricalDrag() {
+    auto& s=*impl_;
+    if(!s.dragging || !s.dragOriginal)return false;
+    setPastPrice(s.hover,s.dragOriginal);
+    s.dragOriginal.reset();s.dragging=false;s.capture.reset();
+    s.feedback="Cancelled";return true;
+}
 bool WhatIfScreen::typing() const {const auto input=impl_->input.lock();const auto exact=impl_->targetInput.lock();return (input && input->Focused()) || (exact && exact->Focused());}
 const std::string& WhatIfScreen::feedback() const {return impl_->feedback;}
 const std::optional<ScenarioResult>& WhatIfScreen::result() const {return impl_->result;}
 const std::optional<ScenarioSummary>& WhatIfScreen::summary() const {return impl_->summary;}
 const std::vector<WhatIfCurvePoint>& WhatIfScreen::curve() const {return impl_->curve;}
-ftxui::Element WhatIfScreen::renderOverview(int width) const {
+ftxui::Element WhatIfScreen::renderOverview(int width,int available) const {
     using namespace ftxui;const auto& s=*impl_;
     if(!s.summary) return paragraph(tr("No valid scenario. ")+localizedStatus(s.feedback))|color(theme::warning);
     const auto& r=*s.summary;
-    const int columns=std::clamp(width-4,4,200),height=3;
+    const int columns=std::clamp(width-4,4,200),height=std::max(2,available-6);
     LineChart chart(columns,height);
     double low=s.curve.front().value,high=low;
     for(const auto& p:s.curve) {low=std::min(low,p.value);high=std::max(high,p.value);}
@@ -153,29 +201,26 @@ ftxui::Element WhatIfScreen::renderOverview(int width) const {
         if(!p.future)boundary=std::lround(double(i)*(columns-1)/(s.curve.size()-1));
         samples.push_back({high>low ? (p.value-low)/(high-low) : 0.5,p.future ? theme::future : theme::history});
     }
-    chart.curve(samples,true);
+    chart.curve(samples);
     std::string marks(static_cast<std::size_t>(columns),' ');marks[static_cast<std::size_t>(boundary)]='|';
     const auto& risk=r.risk;
     return vbox({text(tr("Before ")+displayNumber(r.before.totalValue)+tr(" -> After ")+displayNumber(r.after.totalValue)),
         text(tr("Change ")+displayNumber(r.valueChange)+tr(" | Return ")+rateLabel(r.returnRate))|color(r.valueChange<0 ? theme::loss : theme::gain),
-        text(tr("P/L(cost) ")+displayNumber(r.before.profitLoss)+" -> "+displayNumber(r.after.profitLoss)+tr(" | Future MDD ")+rateLabel(risk.maxDrawdown)),
-        text(s.result->values().at(risk.drawdownPeakIndex).date+" -> "+s.result->values().at(risk.drawdownTroughIndex).date),
-        chart.render(),text(marks),text(tr("Blue history | Violet what-if | ")+displayNumber(low)+".."+displayNumber(high)),
-        text(tr("Boundary ")+s.result->values().at(0).date+tr(" | End ")+s.result->values().at(30).date)});
+        text(tr("Past assumed MDD")+": "+rateLabel(pastDrawdown())+"   "+tr("Future MDD")+": "+rateLabel(risk.maxDrawdown)),
+        chart.render(),text(marks),
+        text(s.curve.front().date+"   | "+tr("Boundary ")+s.result->values().at(0).date+"   "+s.curve.back().date)});
 }
-void WhatIfScreen::endDrag() {impl_->dragging=false;impl_->capture.reset();}
+void WhatIfScreen::endDrag() {if(!cancelHistoricalDrag()){impl_->dragging=false;impl_->capture.reset();}}
 ftxui::Element WhatIfScreen::timeline(int width,int rows,bool showValueCurve) const {
     using namespace ftxui;
     auto& s=*impl_;
     if(!s.summary) return paragraph(tr("No valid scenario. ")+localizedStatus(s.feedback));
     const auto& series=s.result->prices()[s.ticker];
-    const auto& histories=s.history;
-    auto history=std::find_if(histories.begin(),histories.end(),[&](const auto& item){return item.ticker()==series.ticker();});
     const int baseline=static_cast<int>(s.past.size())-1;
     s.end=std::min(s.start+40,baseline+30);
     const auto priceAt=[&](int index) {
         if(index>=baseline) return series.at(index-baseline).close;
-        return history->at(*history->findDate(s.curve[index].date)).close;
+        return s.assumed[s.ticker][index];
     };
     const int cells=std::clamp(width-2,8,300);
     const auto plot=[&](bool price,int height) {
@@ -194,8 +239,9 @@ ftxui::Element WhatIfScreen::timeline(int width,int rows,bool showValueCurve) co
         std::vector<LineChart::Sample> samples;
         for(int i=s.start;i<=s.end;++i)
             samples.push_back({high>low ? std::clamp((value(i)-low)/(high-low),0.0,1.0) : 0.5,
-                i>baseline ? theme::future : theme::history});
-        chart.curve(samples,true);
+                i>baseline ? theme::future : theme::history,price && (i>baseline ? bool(s.targets[s.ticker][i-baseline])
+                    : s.assumed[s.ticker][i]!=s.original[s.ticker][i])});
+        chart.curve(samples);
         return chart.render()|reflect(price ? s.priceBox : s.valueBox);
     };
     const auto& m=*s.summary;
@@ -207,7 +253,7 @@ ftxui::Element WhatIfScreen::timeline(int width,int rows,bool showValueCurve) co
         axis[col]=d==baseline ? '|' : '*';
     }
     Elements panels{text(series.ticker()+tr("   |   Price   |   history / assumed future"))|bold,
-        plot(true,rows),text(axis)|color(theme::future),text(s.curve[i].date+tr("   Price ")+displayNumber(priceAt(i))+tr("   Portfolio ")+displayNumber(s.curve[i].value)),
+        plot(true,rows),text(axis)|color(theme::future),text(s.curve[i].date+(i<baseline ? "   "+tr("Original close")+" "+displayNumber(s.original[s.ticker][i]) : "")+tr("   Price ")+displayNumber(priceAt(i))+tr("   Portfolio ")+displayNumber(s.curve[i].value)),
     };
     if(showValueCurve)panels.push_back(plot(false,std::max(2,rows/2)));
     else s.valueBox={0,-1,0,-1};
@@ -253,8 +299,14 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
             auto parsed=std::from_chars(value.data(),value.data()+value.size(),price);
             if(parsed.ec!=std::errc{} || parsed.ptr!=value.data()+value.size())
                 throw std::invalid_argument("Enter a price or percentage");
-            if(relative) price=s->result->prices()[s->ticker].at(0).close*(1+price/100);
-            self.setTarget(s->day,price);
+            if(s->day<0) {
+                const auto index=static_cast<int>(s->past.size())-1+s->day;
+                if(relative)price=s->original[s->ticker][index]*(1+price/100);
+                self.setPastPrice(index,price);
+            } else {
+                if(relative)price=s->result->prices()[s->ticker].at(0).close*(1+price/100);
+                self.setTarget(s->day,price);
+            }
         } catch(const std::exception& error) { s->feedback=error.what(); }
     };
     auto exact=Input(&s->exact,&tr("price / %"),targetOptions);
@@ -268,7 +320,7 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
             text(language()==Language::Korean ? "[Z] 축소" : "[Z] Close zoom")|reflect(s->zoomBox)})|border|bgcolor(theme::card)|color(theme::ink);
         if(s->detail==0 || !s->summary) body=self.timeline(terminalSize.dimx,terminalSize.dimy<26 ? std::max(4,terminalSize.dimy-16) :
             std::clamp((terminalSize.dimy-16)*2/3,5,18),terminalSize.dimy>=26);
-        else if(s->detail==3) body=self.renderOverview(terminalSize.dimx);
+        else if(s->detail==3) body=self.renderOverview(terminalSize.dimx,terminalSize.dimy-10);
         else {
             Elements lines;
             if(s->detail==1) for(std::size_t i=0;i<s->summary->contributions.size();++i) {
@@ -284,18 +336,28 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
             }
             body=vbox(std::move(lines))|vscroll_indicator|frame|flex;
         }
+        const int baseline=static_cast<int>(s->past.size())-1;
+        const bool past=s->day<0 && baseline+s->day>=0;
+        auto arrow=[](const std::string& label,bool enabled,Box& box) {
+            return text(label)|color(enabled ? theme::history : theme::grid)|reflect(box);
+        };
         return vbox({hbox({text(tr("What-if Simulator | ")+std::string(s->example ? tr("SYNTHETIC EXAMPLE") : tr("personal data")))|bold,
                 filler(),text(language()==Language::Korean ? "가상 경로 · 예측 아님" : "NOT A FORECAST")|color(theme::warning)}),
             presets->Render()|xframe,
             patterns->Render()|xframe,hbox({tickers->Render()|xframe|flex,text(tr(" Preset %: ")),rate->Render()|size(WIDTH,EQUAL,12)}),
             details->Render(),body|flex,
-            hbox({text(tr("Day ")+std::to_string(s->day)+" [ / ]   "),exact->Render()|size(WIDTH,EQUAL,14),
+            hbox({arrow(tr("< Prev "),past ? s->day> -baseline : s->day>1,s->previousBox),
+                text(past ? s->past[baseline+s->day].date : tr("Day ")+std::to_string(s->day)),
+                arrow(tr(" Next >"),past ? s->day< -1 : s->day<30,s->nextBox),
+                text(past ? tr("Assumed close") : ""),exact->Render()|size(WIDTH,EQUAL,10),
                 s->detail==0 ? text(tr("  [Today]"))|reflect(s->homeBox) : text(""),
                 text(tr("  [Delete]"))|reflect(s->deleteBox),text(tr("  [Reset]"))|reflect(s->resetBox)}),
             hbox({leave->Render(),text(language()==Language::Korean ? " [Z] 확대" : " [Z] Zoom")|reflect(s->zoomBox),text("   "+localizedStatus(s->feedback))}),
-            text(tr("Drag price | wheel pan | [ ] day | Enter target | Esc back"))})|border|color(theme::ink)|bgcolor(theme::paper)|selectionStyleReset;
+            text(tr("P past / F future | wheel pan | Enter apply | Esc back"))})|border|color(theme::ink)|bgcolor(theme::paper)|selectionStyleReset;
     });
     return CatchEvent(renderer,[s,self](Event event) mutable {
+        if(event==Event::Escape && self.cancelHistoricalDrag())return true;
+        if(s->dragging && !event.is_mouse())return true;
         if(s->zoom && (event==Event::Tab || event==Event::TabReverse)) return true;
         if(event==Event::Tab || event==Event::TabReverse) {
             std::size_t current=0;
@@ -316,34 +378,52 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
             const int baseline=static_cast<int>(s->past.size())-1;
             const int maxStart=std::max(0,baseline+30-40);
             if((!s->zoom && press && s->deleteBox.Contain(event.mouse().x,event.mouse().y)) || (shortcut && event==Event::Delete))
-                return self.setTarget(s->day,{});
-            if(shortcut && (event==Event::Character('[') || event==Event::Character(']'))) {
-                s->day=std::clamp(s->day+(event==Event::Character(']') ? 1 : -1),1,30);
-                s->hover=baseline+s->day;s->start=maxStart;return true;
+                return s->day<0 ? self.setPastPrice(baseline+s->day,{}) : self.setTarget(s->day,{});
+            if(shortcut && event==Event::Character('p') && baseline>0) {
+                s->day=-1;s->hover=baseline-1;s->start=maxStart;s->exact.clear();return true;
+            }
+            if(shortcut && event==Event::Character('f')) {
+                s->day=1;s->hover=baseline+1;s->start=maxStart;s->exact.clear();return true;
+            }
+            const bool prev=(shortcut && event==Event::Character('[')) ||
+                (!s->zoom && press && s->previousBox.Contain(event.mouse().x,event.mouse().y));
+            const bool next=(shortcut && event==Event::Character(']')) ||
+                (!s->zoom && press && s->nextBox.Contain(event.mouse().x,event.mouse().y));
+            if(prev || next) {
+                int delta=next ? 1 : -1;
+                s->day=s->day<0 ? std::clamp(s->day+delta,-baseline,-1) : std::clamp(s->day+delta,1,30);
+                s->hover=baseline+s->day;s->start=std::clamp(s->hover-20,0,maxStart);s->exact.clear();return true;
             }
             if(s->detail==0 && event.is_mouse()) {
                 const auto m=event.mouse();
                 const bool price=s->priceBox.Contain(m.x,m.y);
                 const bool over=price || s->valueBox.Contain(m.x,m.y);
-                if(over && (m.button==Mouse::WheelUp || m.button==Mouse::WheelDown)) {
+                if(!s->dragging && over && (m.button==Mouse::WheelUp || m.button==Mouse::WheelDown)) {
                     s->start=std::clamp(s->start+(m.button==Mouse::WheelUp ? -5 : 5),0,maxStart);
                     return true;
                 }
                 if(!s->zoom && press && s->homeBox.Contain(m.x,m.y)) {s->start=maxStart;return true;}
-                if(s->dragging && m.motion==Mouse::Released) {self.endDrag();return true;}
+                const bool release=s->dragging && m.motion==Mouse::Released;
                 if(over || s->dragging) {
                     auto& box=price || s->dragging ? s->priceBox : s->valueBox;
                     const double x=double(m.x-box.x_min)/std::max(1,box.x_max-box.x_min);
-                    s->hover=s->start+static_cast<int>(std::lround(std::clamp(x,0.0,1.0)*(s->end-s->start)));
-                    if(press && price && s->hover>baseline) {
-                        s->day=s->hover-baseline;
+                    if(!s->dragging)s->hover=s->start+static_cast<int>(std::lround(std::clamp(x,0.0,1.0)*(s->end-s->start)));
+                    if(!s->dragging && press && price && s->hover!=baseline) {
+                        s->day=s->hover-baseline;s->exact.clear();s->dragY=m.y;s->moved=false;
+                        if(s->day<0)s->dragOriginal=s->assumed[s->ticker][s->hover];
                         if(auto* app=App::Active()) s->capture=app->CaptureMouse();
                         s->dragging=true;
                     }
                     if(s->dragging) {
                         const double t=double(box.y_max-m.y)/std::max(1,box.y_max-box.y_min);
-                        self.setTarget(s->day,std::lerp(s->low,s->high,std::clamp(t,0.0,1.0)));
+                        const double close=std::lerp(s->low,s->high,std::clamp(t,0.0,1.0));
+                        if(s->day>0)self.setTarget(s->day,close);
+                        else {
+                            s->moved|=m.y!=s->dragY;
+                            if(s->moved)self.setPastPrice(baseline+s->day,close);
+                        }
                         s->hover=baseline+s->day;
+                        if(release){s->dragOriginal.reset();self.endDrag();}
                     }
                     return true;
                 }

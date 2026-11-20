@@ -80,7 +80,7 @@ ftxui::Element HistoricalAnalysisScreen::render(int width,int height) const {
         samples.push_back({span>0 ? (value-r.risk.minPrice)/span : 0.5,
             p.drawdown && !p.peak ? theme::loss : theme::history});
     }
-    chart.curve(samples,true);
+    chart.curve(samples);
     std::string markers(static_cast<std::size_t>(columns),' ');
     for(const auto& p:projected) if(p.peak || p.trough) {
         auto& mark=markers[static_cast<std::size_t>(p.x)];

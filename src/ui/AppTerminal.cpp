@@ -129,6 +129,7 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
         if(fields->page==1 && editor.pending())return portfolioPane->OnEvent(event);
         const bool typing=fields->page==1 ? editor.typing() : fields->page==2 ? historical.typing() :
             fields->page==3 && whatIf.typing();
+        if(event==Event::Escape && fields->page==3 && whatIf.cancelHistoricalDrag())return true;
         if(event==Event::Escape) {select(0);menu->TakeFocus();return true;}
         if(!typing) {
             for(int i=0;i<6;++i) if(event==Event::Character(static_cast<char>('1'+i))) {

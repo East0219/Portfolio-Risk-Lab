@@ -18,13 +18,12 @@ public:
     LineChart(int width,int height);
     // Observations are equally spaced, normalized to [0,1]. Each colour
     // describes the segment ending at that observation.
-    struct Sample {double level; ftxui::Color ink;};
-    void curve(const std::vector<Sample>& samples,bool fill=false);
+    struct Sample {double level; ftxui::Color ink; bool edited=false;};
+    void curve(const std::vector<Sample>& samples);
     ftxui::Element render() const;
 private:
-    struct Band {double coverage=0; ftxui::Color ink=theme::history;};
     int width_,height_;
-    std::vector<Band> bands_;
+    ftxui::Canvas canvas_;
 };
 ftxui::Element allocationRing(const std::vector<double>& boundaries,
     const std::vector<ftxui::Color>& palette,const std::string& amount);

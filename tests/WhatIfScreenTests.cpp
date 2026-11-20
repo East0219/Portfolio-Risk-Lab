@@ -21,6 +21,12 @@ void runWhatIfScreenTests() {
     WhatIfScreen screen(app);check(screen.result().has_value());
     checkNear(screen.summary()->before.totalValue,40);checkNear(screen.summary()->after.totalValue,40);
     check(screen.result()->values().at(0).date=="2024-02-28" && screen.result()->values().at(1).date=="2024-02-29");
+    check(screen.setPastPrice(0,100));checkNear(screen.curve()[0].value,219);
+    check(screen.setPastPrice(0,90));checkNear(screen.curve()[0].value,199);
+    checkNear(screen.pastDrawdown(),1-40./199);
+    checkNear(app.state().history.front().at(0).close,9);checkNear(app.state().valueCurve[0].close,37);
+    check(!screen.setPastPrice(1,80));check(!screen.setPastPrice(0,-1));checkNear(screen.curve()[0].value,199);
+    check(screen.setPastPrice(0,{}));checkNear(screen.curve()[0].value,37);
     const ScenarioEngine engine(portfolio,prices);
     for(const auto preset:{ScenarioPreset::Optimistic,ScenarioPreset::Neutral,ScenarioPreset::Pessimistic})
         for(const auto pattern:{ScenarioPattern::Trend,ScenarioPattern::CrashRecovery,ScenarioPattern::Oscillating}) {
@@ -127,6 +133,17 @@ void runWhatIfScreenTests() {
             Mouse event;event.button=Mouse::Left;event.motion=motion;event.x=28;event.y=y;
             return chart->OnEvent(Event::Mouse("",event));
         };
+        auto historicalMouse=[&](Mouse::Motion motion,int y) {
+            Mouse e;e.button=Mouse::Left;e.motion=motion;e.x=1;e.y=y;
+            return chart->OnEvent(Event::Mouse("",e));
+        };
+        const double original=screen.curve().front().value;
+        check(historicalMouse(Mouse::Pressed,top));check(historicalMouse(Mouse::Moved,top+2));
+        check(screen.curve().front().value!=original);
+        check(chart->OnEvent(Event::Escape));checkNear(screen.curve().front().value,original);
+        check(historicalMouse(Mouse::Pressed,top));check(historicalMouse(Mouse::Moved,top+2));
+        check(historicalMouse(Mouse::Released,top+2));check(screen.curve().front().value!=original);
+        check(chart->OnEvent(Event::Delete));checkNear(screen.curve().front().value,original);
         check(mouse(Mouse::Pressed,top+2));check(mouse(Mouse::Moved,top+8));
         check(mouse(Mouse::Released,top+8));
         const double dragged=screen.result()->prices()[0].at(10).close;
@@ -134,6 +151,18 @@ void runWhatIfScreenTests() {
         const auto mouseValue=screen.summary()->after.totalValue;
         check(screen.setPreset(ScenarioPreset::Neutral));
         check(screen.setTarget(10,dragged));checkNear(screen.summary()->after.totalValue,mouseValue);
+    }
+    for(auto size:{Dimensions{64,20},Dimensions{80,24},Dimensions{110,40}}) {
+        auto pane=screen.component([]{},[=]{return size;});
+        pane->TakeFocus();
+        for(int i=0;i<4;++i)pane->OnEvent(Event::Tab);
+        for(int i=0;i<3;++i)pane->OnEvent(Event::ArrowRight);
+        auto frame=Screen::Create(Dimension::Fixed(size.dimx),Dimension::Fixed(size.dimy));
+        Render(frame,pane->Render());const auto contents=frame.ToString();
+        check(contents.find("Past assumed MDD")!=std::string::npos);
+        check(contents.find("Future MDD")!=std::string::npos);
+        check(contents.find("< Prev")!=std::string::npos && contents.find("Next >")!=std::string::npos);
+        screen.refresh();
     }
     app.selectScreen(3);auto root=makeAppComponent(app,[]{},[]{return Dimensions{80,20};});root->TakeFocus();
     auto modal=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(modal,root->Render());

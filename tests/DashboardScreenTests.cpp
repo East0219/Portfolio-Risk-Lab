@@ -38,7 +38,7 @@ void runDashboardTests() {
         check(state.currentValuation->positions[i].weight==expected.positions[i].weight);
     }
     LineChart trace(4,4);
-    trace.curve({{0.1,theme::history},{0.8,theme::history},{1.0,theme::history}},true);
+    trace.curve({{0.1,theme::history},{0.8,theme::history},{1.0,theme::history}});
     auto traceFrame=Screen::Create(Dimension::Fixed(4),Dimension::Fixed(4));
     Render(traceFrame,trace.render());
     for(int x=0;x<4;++x){
