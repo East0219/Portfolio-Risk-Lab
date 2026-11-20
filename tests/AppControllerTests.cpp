@@ -47,6 +47,18 @@ void runAppControllerTests() {
     component->OnEvent(Event::Escape);
     check(component->OnEvent(Event::Character('q')) && exited);
     exited=false;check(component->OnEvent(Event::CtrlC) && exited);
+    for(const char screenKey:{'2','3','4'}) {
+        AppController submitted;
+        auto terminal=ui::makeAppComponent(submitted,[]{});
+        terminal->TakeFocus();
+        check(terminal->OnEvent(Event::Character(screenKey)));
+        check(terminal->OnEvent(Event::Tab));
+        if(screenKey=='2')check(terminal->OnEvent(Event::Tab));
+        if(screenKey=='4')check(terminal->OnEvent(Event::TabReverse));
+        check(terminal->OnEvent(Event::Return));
+        check(terminal->OnEvent(Event::Character('5')));
+        check(submitted.screen()==AppScreen::Comparison);
+    }
     // Activate the actual Back button, then navigate and quit without a focus-changing click.
     for(const char key : {'2','3','4'}) {
         app.selectScreen(0);
