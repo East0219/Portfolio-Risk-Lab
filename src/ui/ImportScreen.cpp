@@ -13,6 +13,7 @@ struct ImportForm {
     std::size_t sheet=0,header=0,row=0,revision=0;
     // Paths stay native until they are displayed in the UTF-8 terminal.
     int pane=0, selectedFile=0;
+    bool listRendered=false;
     std::filesystem::path directory;
     std::vector<std::filesystem::path> paths;
     std::vector<std::string> filenames;
@@ -20,20 +21,36 @@ struct ImportForm {
         auto u8=path.u8string();
         return {u8.begin(),u8.end()};
     }
-    void listFiles(const std::filesystem::path& target) {
-        std::vector<std::filesystem::path> next;
+    bool hasParent() const {
+        return !directory.empty() && directory!=directory.parent_path();
+    }
+    void listFiles(std::filesystem::path target, std::filesystem::path previous={}) {
+        std::vector<std::filesystem::path> folders,files;
         for(const auto& entry:std::filesystem::directory_iterator(target)) {
-            auto ext=entry.path().extension().string();
+            std::error_code error;
+            if(entry.is_directory(error)) {folders.push_back(entry.path());continue;}
+            if(!entry.is_regular_file(error))continue;
+            auto ext=displayPath(entry.path().extension());
             for(auto& c:ext)if(c>='A' && c<='Z')c+=32;
-            if(entry.is_directory() || (entry.is_regular_file() && (ext==".csv" || ext==".xlsx")))
-                next.push_back(entry.path());
+            if(ext==".csv" || ext==".xlsx")files.push_back(entry.path());
         }
-        std::sort(next.begin(),next.end());
-        next.insert(next.begin(),target.parent_path());
-        std::vector<std::string> names{"../"};
-        for(std::size_t i=1;i<next.size();++i)
-            names.push_back(displayPath(next[i].filename())+(std::filesystem::is_directory(next[i]) ? "/" : ""));
-        directory=target;paths=std::move(next);filenames=std::move(names);selectedFile=0;pane=1;
+        std::sort(folders.begin(),folders.end());
+        std::sort(files.begin(),files.end());
+        const auto folderCount=folders.size();
+        folders.insert(folders.end(),files.begin(),files.end());
+        std::vector<std::string> names;
+        int selection=0;
+        for(std::size_t i=0;i<folders.size();++i) {
+            names.push_back(displayPath(folders[i].filename())+(i<folderCount ? "/" : ""));
+            if(folders[i]==previous)selection=static_cast<int>(i);
+        }
+        directory=std::move(target);
+        paths=std::move(folders);
+        filenames=std::move(names);
+        selectedFile=selection;
+        pane=1;
+        listRendered=false;
+        status.clear();
     }
     ColumnMap columns{};
     std::vector<std::string> overrides;
@@ -57,6 +74,37 @@ struct ImportForm {
     void selectSheet() {
         headerText="1";overrides.assign(table().rows.size(),"");selectHeader();
     }
+};
+
+// Menu owns per-entry hit boxes. Only use them after the current folder has
+// rendered and for mouse events within the visible, scrolled list.
+class FileList final : public ftxui::ComponentBase {
+public:
+    FileList(std::shared_ptr<ImportForm> form,std::function<void()> open)
+        : form_(std::move(form)),open_(std::move(open)) {
+        ftxui::MenuOption option;
+        option.on_enter=open_;
+        menu_=ftxui::Menu(&form_->filenames,&form_->selectedFile,option);
+        Add(menu_);
+    }
+    ftxui::Element OnRender() override {
+        auto rows=menu_->Render();
+        form_->listRendered=true;
+        return rows|ftxui::vscroll_indicator|ftxui::yframe|ftxui::flex|ftxui::reflect(bounds_);
+    }
+    bool OnEvent(ftxui::Event event) override {
+        if(!event.is_mouse())return menu_->OnEvent(event);
+        const auto mouse=event.mouse();
+        if(!form_->listRendered || !bounds_.Contain(mouse.x,mouse.y))return false;
+        if(!menu_->OnEvent(event))return false;
+        if(mouse.button==ftxui::Mouse::Left && mouse.motion==ftxui::Mouse::Pressed)open_();
+        return true;
+    }
+private:
+    std::shared_ptr<ImportForm> form_;
+    std::function<void()> open_;
+    ftxui::Component menu_;
+    ftxui::Box bounds_;
 };
 }
 ftxui::Component importScreen(AppController& app,std::function<void()> back,
@@ -147,19 +195,34 @@ ftxui::Component importScreen(AppController& app,std::function<void()> back,
     });
     auto choose=[s,openFile] {
         try {
+            if(s->paths.empty())return;
             const auto path=s->paths.at(s->selectedFile);
             if(std::filesystem::is_directory(path))s->listFiles(path);
             else{s->path=ImportForm::displayPath(path);s->pane=0;openFile();}
         } catch(const std::exception& e){s->status=localizedStatus(e.what());}
     };
-    MenuOption option;option.on_enter=choose;
-    auto list=Menu(&s->filenames,&s->selectedFile,option);
+    auto list=std::make_shared<FileList>(s,choose);
+    auto goUp=[s,list] {
+        if(!s->hasParent())return;
+        try {
+            s->listFiles(s->directory.parent_path(),s->directory);
+            list->TakeFocus();
+        } catch(const std::exception& e){s->status=localizedStatus(e.what());}
+    };
+    auto up=Maybe(button(tr("Up one folder"),goUp),[s]{return s->hasParent();});
     auto select=button(tr("Open file"),choose);
     auto done=button(tr("Back"),[s]{s->pane=0;});
     auto fileActions=Container::Horizontal({select,done});
-    auto picker=Renderer(Container::Vertical({list,fileActions}),[=]{
-        return vbox({text(ImportForm::displayPath(s->directory))|bold,
-            list->Render()|vscroll_indicator|yframe|flex,fileActions->Render(),paragraph(s->status)})|border;
+    auto controls=Container::Vertical({list,up,fileActions});
+    auto picker=Renderer(controls,[=]{
+        auto parent=s->hasParent() ? up->Render() : text(tr("Up one folder"))|dim;
+        return vbox({hbox({parent,text("  "),text(ImportForm::displayPath(s->directory))|bold|focusPositionRelative(1,0)|xframe|xflex}),
+            list->Render(),
+            fileActions->Render(),paragraph(s->status)})|border;
+    });
+    picker=CatchEvent(picker,[goUp](Event e){
+        if(e!=Event::Special("\x1b[1;3A"))return false;
+        goUp();return true;
     });
     return Container::Tab({form,picker},&s->pane);
 }

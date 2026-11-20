@@ -3,9 +3,10 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <source_location>
 namespace {
 int checks=0;
-void check(bool ok) {++checks;if(!ok) throw std::runtime_error("PortfolioScreen check "+std::to_string(checks));}
+void check(bool ok,std::source_location where=std::source_location::current()) {++checks;if(!ok) throw std::runtime_error("PortfolioScreen check "+std::to_string(checks)+" at line "+std::to_string(where.line()));}
 }
 void runPortfolioScreenTests() {
     using namespace risktree;using namespace risktree::ui;using namespace ftxui;
@@ -133,6 +134,15 @@ void runPortfolioScreenTests() {
             }
             throw std::runtime_error("Missing import control "+label+" at width "+std::to_string(width));
         };
+        auto contents=[&]{
+            auto frame=Screen::Create(Dimension::Fixed(width),Dimension::Fixed(20));
+            Render(frame,ui->Render());return frame.ToString();
+        };
+        check(contents().find("[ Holdings / A ]")!=std::string::npos);
+        check(ui->OnEvent(Event::Character('A')));
+        check(contents().find("[ Asset classes / A ]")!=std::string::npos);
+        clickLabel("[ What-if / W ]");check(imported.screen()==AppScreen::WhatIf);
+        check(ui->OnEvent(Event::Escape));
         clickLabel("CSV / Excel");clickLabel("data/...");
         const std::string path=width==64 ? "data/example_broker.csv" : "data/example_broker.xlsx";
         for(char c:path)ui->OnEvent(Event::Character(c));
@@ -162,6 +172,34 @@ void runPortfolioScreenTests() {
         const auto revision=imported.state().revision;
         check(!imported.updatePosition("005930",{"005930",9,100},PricePoint{"2026-02-30",55}));
         check(imported.state().revision==revision && imported.state().historical->endValue==144546);
+
+        const auto pickerRoot=dir/std::to_string(width);
+        const auto child=pickerRoot/"ZZ-folder";
+        std::filesystem::create_directories(child);
+        std::filesystem::create_directory(pickerRoot/"AA-empty");
+        const auto name=width==64 ? "positions.csv" : "positions.xlsx";
+        std::filesystem::copy_file(path,child/name);
+        std::ofstream(pickerRoot/"00.csv")<<"ticker,close";
+        struct RestoreDirectory {
+            std::filesystem::path original;
+            ~RestoreDirectory(){std::filesystem::current_path(original);}
+        } restoreDirectory{std::filesystem::current_path()};
+        std::filesystem::current_path(pickerRoot);
+        clickLabel("Import table");clickLabel("Browse");
+        const auto listing=contents();
+        check(listing.find("AA-empty/")<listing.find("ZZ-folder/") && listing.find("ZZ-folder/")<listing.find("00.csv"));
+        clickLabel("AA-empty/");clickLabel("Up one folder");
+        clickLabel("ZZ-folder/");check(ui->OnEvent(Event::Special("\x1b[1;3A")));
+        check(ui->OnEvent(Event::Return)); // the previous folder is still selected
+        clickLabel(name);clickLabel("Preview");
+        check(imported.state().revision==revision);
+        clickLabel("Back");check(imported.state().revision==revision);
+        clickLabel("Import table");clickLabel("Browse");
+        for(auto folder=child;folder!=folder.parent_path();folder=folder.parent_path())
+            check(ui->OnEvent(Event::Special("\x1b[1;3A")));
+        const auto atRoot=contents();
+        clickLabel("Up one folder");
+        check(contents()==atRoot);
     }
     std::cout<<"PortfolioScreen: "<<checks<<" checks passed.\n";
 }

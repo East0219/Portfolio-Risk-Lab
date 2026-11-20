@@ -111,11 +111,14 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
         Element body;
         if(fields->page) body=pages->Render();
         else {
-            auto actions=controller.screen()==AppScreen::Dashboard
-                ? hbox({text(tr(" Edit holdings "))|bold|color(theme::card)|bgcolor(theme::history)|reflect(fields->viewport.editButton),
-                        text(" "),text(tr(" CSV / Excel "))|bold|color(theme::history)|bgcolor(theme::grid)|reflect(fields->viewport.importButton),
-                        filler(),text(fields->viewport.byClass ? tr("[ Asset classes / a ]") : tr("[ Holdings / a ]"))|reflect(fields->viewport.allocationButton),
-                        text(tr("What-if")+" W")|reflect(fields->viewport.simulatorButton)}) : text("");
+            auto actions=text("");
+            if(controller.screen()==AppScreen::Dashboard) {
+                auto files=hbox({text(tr(" Edit holdings "))|bold|color(theme::card)|bgcolor(theme::history)|reflect(fields->viewport.editButton),
+                    text(" "),text(tr(" CSV / Excel "))|bold|color(theme::history)|bgcolor(theme::grid)|reflect(fields->viewport.importButton)});
+                auto shortcuts=hbox({text(fields->viewport.byClass ? tr("[ Asset classes / A ]") : tr("[ Holdings / A ]"))|reflect(fields->viewport.allocationButton),
+                    text(" "),text(tr("[ What-if / W ]"))|reflect(fields->viewport.simulatorButton)});
+                actions=d.dimx<80 ? vbox({files,shortcuts}) : hbox({files,filler(),shortcuts});
+            }
             if(controller.screen()==AppScreen::Help) {
                 actions=hbox({text(tr("Language")+" (L): "),languageControl->Render(),text(language()==Language::Korean ? "  현재: 한국어" : "  Current: English")});
             }
@@ -163,11 +166,11 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
                 pages->TakeFocus();
                 return true;
             }
-            if((!typing && event==Event::Character('a')) || (click && fields->viewport.allocationButton.Contain(event.mouse().x,event.mouse().y))) {
+            if((!typing && (event==Event::Character('a') || event==Event::Character('A'))) || (click && fields->viewport.allocationButton.Contain(event.mouse().x,event.mouse().y))) {
                 fields->viewport.byClass=!fields->viewport.byClass;
                 fields->viewport.position=0;return true;
             }
-            if((!typing && event==Event::Character('w')) || (click && fields->viewport.simulatorButton.Contain(event.mouse().x,event.mouse().y))) {
+            if((!typing && (event==Event::Character('w') || event==Event::Character('W'))) || (click && fields->viewport.simulatorButton.Contain(event.mouse().x,event.mouse().y))) {
                 select(3);menu->TakeFocus();return true;
             }
         }
