@@ -88,7 +88,7 @@ ftxui::Component makeAppComponent(AppController& controller,std::function<void()
         fields->viewport.position=0;
         if(index==1) editor.refresh();
         if(index==2) historical.refresh();
-        if(index==4) comparison.refresh();
+        if(index==4) comparison.refresh(whatIf.latestCustom());
         if(index==3 && fields->scenarioRevision!=controller.state().revision) {
             whatIf.refresh();
             fields->scenarioRevision=controller.state().revision;

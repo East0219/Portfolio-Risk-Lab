@@ -15,6 +15,7 @@ std::string rate(double fraction) {
     return displayNumber(fraction*100)+"%";
 }
 Color seriesColor(const std::string& name) {
+    if(name=="Custom") return theme::gain;
     if(name=="Neutral") return theme::ink;
     return name=="Optimistic" ? theme::history : theme::future;
 }
@@ -33,12 +34,24 @@ struct ScenarioComparisonScreen::State {
     int date=0,selected=0,scroll=0;
     std::optional<ScenarioComparison> comparison;
     std::vector<std::string> names;
+    std::shared_ptr<const ScenarioResult> custom;
+    void latest(int index) {
+        const auto& data=app.state();
+        if(!custom){publish(data.comparison,index);return;}
+        auto scenarios=data.scenarios;
+        scenarios.push_back({"Custom",*custom});
+        publish(ScenarioComparator::compare(scenarios),index);
+    }
     std::string error;
 
     void publish(std::optional<ScenarioComparison> next,int index) {
+        std::string selectedName;
+        if(comparison && !comparison->rows.empty())selectedName=comparison->rows[selected].name;
         comparison=std::move(next);date=index;scroll=0;error.clear();names.clear();
         if(comparison) for(const auto& row:comparison->rows) names.push_back(tr(row.name));
-        selected=std::clamp(selected,0,std::max(0,static_cast<int>(names.size())-1));
+        selected=0;
+        if(comparison)for(std::size_t i=0;i<comparison->rows.size();++i)
+            if(comparison->rows[i].name==selectedName)selected=static_cast<int>(i);
     }
     void moveDate(int delta) {
         const auto& data=app.state();
@@ -46,7 +59,7 @@ struct ScenarioComparisonScreen::State {
         const int last=static_cast<int>(data.valueCurve.size())-1;
         const int next=std::clamp(date+delta,0,last);
         if(next==date) return;
-        if(next==last) {publish(data.comparison,next);return;}
+        if(next==last) {latest(next);return;}
         try {
             const auto& base=data.valueCurve[next].date;
             std::vector<PriceQuote> quotes;
@@ -59,13 +72,14 @@ struct ScenarioComparisonScreen::State {
     }
 };
 ScenarioComparisonScreen::ScenarioComparisonScreen(const AppController& app):state_(std::make_shared<State>(app)) {refresh();}
-void ScenarioComparisonScreen::refresh() {
+void ScenarioComparisonScreen::refresh(std::shared_ptr<const ScenarioResult> custom) {
     auto& s=*state_;
-    if(s.revision==s.app.state().revision) {
-        if(s.comparison) for(std::size_t i=0;i<s.names.size();++i) s.names[i]=tr(s.comparison->rows[i].name);
-        return;
-    }
-    s.publish(s.app.state().comparison,std::max(0,static_cast<int>(s.app.state().valueCurve.size())-1));
+    const int last=std::max(0,static_cast<int>(s.app.state().valueCurve.size())-1);
+    const bool dataChanged=s.revision!=s.app.state().revision;
+    const bool customChanged=s.custom!=custom;
+    s.custom=std::move(custom);
+    if(dataChanged || (customChanged && s.date==last)) s.latest(last);
+    else if(s.comparison) for(std::size_t i=0;i<s.names.size();++i)s.names[i]=tr(s.comparison->rows[i].name);
     s.revision=s.app.state().revision;
 }
 Component ScenarioComparisonScreen::component(std::function<Dimensions()> dimensions) {

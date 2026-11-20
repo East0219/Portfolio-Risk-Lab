@@ -41,6 +41,14 @@ void runComparisonScreenTests() {
     check(click("Optimistic",12));check(draw().ToString().find("A    10.00")!=std::string::npos);
     dimensions={110,40};
     check(click(">",1));check(draw().ToString().find("A    12.00")!=std::string::npos);
+    check(root->OnEvent(Event::Character('4')));
+    check(click("Custom"));
+    check(root->OnEvent(Event::Character('5')));
+    check(draw().ToString().find("Custom")!=std::string::npos);
+    check(click("<",1));check(draw().ToString().find("Custom")==std::string::npos);
+    check(click(">",1));check(draw().ToString().find("Custom")!=std::string::npos);
+    check(root->OnEvent(Event::Character('4')));check(click("[Reset]"));
+    check(root->OnEvent(Event::Character('5')));check(draw().ToString().find("Custom")==std::string::npos);
     check(root->OnEvent(Event::Character('1')));
     check(app.replaceData(Portfolio{},{}));check(root->OnEvent(Event::Character('5')));
     check(draw().ToString().find("No common")!=std::string::npos);

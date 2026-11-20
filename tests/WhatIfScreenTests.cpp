@@ -55,6 +55,12 @@ void runWhatIfScreenTests() {
     checkNear(screen.summary()->after.totalValue,40);
     check(!screen.setTarget(30,std::numeric_limits<double>::max()));
     checkNear(screen.summary()->after.totalValue,40);
+    const auto saved=screen.latestCustom();
+    check(bool(saved));
+    const auto compared=ScenarioComparator::compare({{"Custom",*saved}}).rows.front();
+    checkNear(compared.summary.after.totalValue,screen.summary()->after.totalValue);
+    checkNear(compared.summary.risk.maxDrawdown,screen.summary()->risk.maxDrawdown);
+    for(std::size_t i=0;i<compared.curve.size();++i)checkNear(compared.curve[i].close,screen.result()->values().at(i).close);
     screen.selectTicker(1);
     check(screen.setTarget(20,21));
     checkNear(screen.result()->prices()[0].at(10).close,8);
@@ -64,11 +70,14 @@ void runWhatIfScreenTests() {
     checkNear(screen.result()->prices()[1].at(20).close,21);
     check(screen.setChange("A","-20"));check(screen.setChange("B","10"));
     const auto preserved=*screen.result();
+    const auto customBeforePreset=screen.latestCustom();
     check(screen.setPreset(ScenarioPreset::Optimistic));checkNear(preserved.summary().after.totalValue,38);
     check(screen.setPreset(ScenarioPreset::Neutral));checkNear(screen.summary()->after.totalValue,40);
     check(app.state().portfolio.at(0).quantity==2 && app.state().history[0].at(1).close==10);
+    check(screen.latestCustom()==customBeforePreset);
     for(const auto& bad:{"-100","-101","nan","inf","","1x"," 10"}) {
-        check(!screen.setChange("A",bad));check(!screen.result() && !screen.summary() && screen.curve().empty());
+        const auto lastValid=screen.latestCustom();
+        check(!screen.setChange("A",bad));check(screen.latestCustom()==lastValid);check(!screen.result() && !screen.summary() && screen.curve().empty());
         check(screen.feedback().find("Error:")!=std::string::npos);
         check(screen.setChange("A","0"));
     }
