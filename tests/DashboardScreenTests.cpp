@@ -46,6 +46,30 @@ void runDashboardTests() {
         for(int y=0;y<4;++y) painted|=traceFrame.CellAt(x,y).character!=" ";
         check(painted);
     }
+    // Canvas ink and empty cells must keep the enclosing panel's colour.
+    for(const auto bg:{theme::paper,theme::card}) {
+        Render(traceFrame,trace.render()|bgcolor(bg));
+        bool hasInk=false;
+        for(int y=0;y<4;++y)for(int x=0;x<4;++x) {
+            const auto& cell=traceFrame.CellAt(x,y);
+            check(cell.background_color==bg);
+            hasInk|=cell.foreground_color==theme::history;
+        }
+        check(hasInk);
+    }
+    auto ring=Screen::Create(Dimension::Fixed(27),Dimension::Fixed(12));
+    Render(ring,allocationRing({0.5,1.0},{theme::history,theme::future},"46.00")|bgcolor(theme::paper));
+    int leftDots=0,rightDots=0;
+    for(int y=0;y<12;++y)for(int x=0;x<27;++x) {
+        const auto& cell=ring.CellAt(x,y);
+        check(cell.background_color==theme::paper);
+        if(cell.character.size()==3 && cell.character[0]==char(0xe2) && (static_cast<unsigned char>(cell.character[1])&0xfc)==0xa0) {
+            if(x<13 && cell.foreground_color==theme::future)++leftDots;
+            if(x>13 && cell.foreground_color==theme::history)++rightDots;
+        }
+    }
+    check(leftDots>0 && rightDots>0);
+    check(ring.ToString().find("46.00")!=std::string::npos);
     const auto text=draw(dashboard);
     for(const auto& label:{"Dashboard","Total value: 46.00","Total cost: 36.00","Total P/L: GAIN +10.00",
         "Return(cost): GAIN +27.78%","Period return: GAIN +15.00%","Historical value","52.17%","47.83%"})

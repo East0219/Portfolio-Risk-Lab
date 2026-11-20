@@ -54,7 +54,7 @@ ftxui::Element DashboardScreen::render(int width, bool byClass) const {
         content.push_back(hbox({summary[6],text("  "),summary[5]}));
         content.push_back(hbox({summary[0],text("  "),summary[7]}));
     }
-    const int side=width>=100 ? 32 : 25;
+    const int side=width>=100 ? 32 : 29;
     const int columns=std::clamp((width>=74 ? width-side : width)-4,4,180),pixels=columns,rows=9;
     LineChart chart(pixels,rows);
     const double low=history.risk.minPrice,high=history.risk.maxPrice,span=high-low;
