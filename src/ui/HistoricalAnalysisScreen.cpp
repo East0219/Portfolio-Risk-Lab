@@ -72,19 +72,18 @@ ftxui::Element HistoricalAnalysisScreen::render(int width,int height) const {
     const auto& r=*analysis();
     const int columns=std::clamp(width-4,4,240),rows=std::clamp(height-16,3,10);
     const auto projected=plot(columns,rows);
-    LineChart chart(columns,rows);
+    LineChart chart(columns,rows+2);
     std::vector<LineChart::Sample> samples;
     const auto span=r.risk.maxPrice-r.risk.minPrice;
     for(const auto& p:projected) {
         const auto value=impl_->analyzer->values().at(p.index).close;
-        samples.push_back({span>0 ? (value-r.risk.minPrice)/span : 0.5,
+        samples.push_back({1-(1+(1-(span>0 ? (value-r.risk.minPrice)/span : 0.5))*(rows-1))/(rows+1),
             p.drawdown && !p.peak ? theme::loss : theme::history});
     }
     chart.curve(samples);
-    std::string markers(static_cast<std::size_t>(columns),' ');
-    for(const auto& p:projected) if(p.peak || p.trough) {
-        auto& mark=markers[static_cast<std::size_t>(p.x)];
-        mark=mark!=' ' ? '*' : p.peak ? 'P' : 'T';
+    for(const auto& point:projected) {
+        if(point.index==r.risk.maxIndex)chart.label(point.x,point.y,"P");
+        if(point.index==r.risk.minIndex)chart.label(point.x,point.y+2,"T");
     }
     return vbox({
         text(tr("Actual: ")+r.startDate+" -> "+r.endDate),
@@ -93,8 +92,8 @@ ftxui::Element HistoricalAnalysisScreen::render(int width,int height) const {
         text(tr("Max ")+displayNumber(r.risk.maxPrice)+" @ "+r.maxDate+tr(" | Min ")+displayNumber(r.risk.minPrice)+" @ "+r.minDate),
         text(tr("MDD ")+displayNumber(r.risk.maxDrawdown*100)+"% | "+r.drawdownPeakDate+" -> "+r.drawdownTroughDate),
         text(tr("Chart scale: ")+displayNumber(r.risk.minPrice)+" .. "+displayNumber(r.risk.maxPrice)),
-        chart.render(),text(markers),
-        text(r.risk.maxDrawdown>0 ? tr("Red: MDD path | P peak, T trough (* same column)") : tr("No drawdown; no peak/trough markers"))});
+        chart.render(),
+        text(tr("Red: MDD path | P maximum, T minimum)"))});
 }
 ftxui::Component HistoricalAnalysisScreen::component(std::function<void()> back,
     std::function<ftxui::Dimensions()> dimensions) {

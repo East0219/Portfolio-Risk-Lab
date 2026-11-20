@@ -92,7 +92,7 @@ void runWhatIfScreenTests() {
     const auto overview=render();
     check(overview.find("NOT A FORECAST")!=std::string::npos && overview.find("Before 40.00 -> After 40.00")!=std::string::npos);
     check(overview.find("assumed future")!=std::string::npos && overview.find("Boundary 2024-02-28")!=std::string::npos);
-    check(overview.find("Esc back")!=std::string::npos);
+    check(overview.find("Base date fixed")!=std::string::npos);
     component->OnEvent(Event::ArrowRight);check(render().find("contribution")!=std::string::npos);
     component->OnEvent(Event::ArrowRight);check(component->OnEvent(Event::End));
     check(render().find("2024-03-29")!=std::string::npos);
@@ -119,7 +119,8 @@ void runWhatIfScreenTests() {
         };
         check(screen.setTarget(1,9));check(screen.setTarget(2,8));
         check(pane->OnEvent(Event::Character(']')));
-        check(clickLabel("[Delete]"));checkNear(screen.summary()->after.totalValue,38);
+        check(pane->OnEvent(Event::Character(']')));
+        check(clickLabel("[Undo day]"));checkNear(screen.summary()->after.totalValue,38);
         check(pane->OnEvent(Event::Character('[')));check(pane->OnEvent(Event::Delete));
         checkNear(screen.summary()->after.totalValue,40);
         check(screen.setTarget(1,7));check(clickLabel("[Reset]"));

@@ -32,11 +32,7 @@ void runPortfolioScreenTests() {
         editor.setForm(input);check(!editor.stage(PortfolioAction::Add));check(!editor.pending());
         check(editor.feedback().find("Error:")!=std::string::npos);
     }
-    editor.setForm({"A","1","1"});check(editor.stage(PortfolioAction::Add));
-    check(app.state().portfolio.at(0).quantity==1);
-    check(editor.confirm());
-    check(app.state().portfolio.at(0).quantity==2 && app.state().portfolio.at(0).averageCost==4.5);
-    check(app.updatePosition("A",{"A",1,8}));
+    editor.setForm({"A","1","1"});check(!editor.stage(PortfolioAction::Add));
     editor.refresh();editor.select(1);
     editor.setForm({"C","1","1"});check(editor.stage(PortfolioAction::Change));check(editor.confirm());
     check(app.state().portfolio.at(1).ticker=="C" && app.state().history[1].ticker()=="C");
@@ -147,6 +143,22 @@ void runPortfolioScreenTests() {
         check(ui->OnEvent(Event::Character('A')));
         check(contents().find("[ Asset classes / A ]")!=std::string::npos);
         clickLabel("[ What-if / W ]");check(imported.screen()==AppScreen::WhatIf);
+        check(ui->OnEvent(Event::Escape));
+        clickLabel("Edit holdings");clickLabel("Add");
+        check(contents().find("New asset")!=std::string::npos);
+        clickLabel("Confirm addition");
+        check(contents().find("Error:")!=std::string::npos);
+        clickLabel("Cancel addition");
+        check(imported.state().portfolio.size()==3);
+        clickLabel("Add");
+        for(char c:std::string("NEW_ASSET"))ui->OnEvent(Event::Character(c));
+        ui->OnEvent(Event::Tab);ui->OnEvent(Event::Tab);
+        ui->OnEvent(Event::Character('5'));
+        ui->OnEvent(Event::Tab);ui->OnEvent(Event::Tab);ui->OnEvent(Event::Tab);
+        ui->OnEvent(Event::Character('7'));
+        clickLabel("Confirm addition");clickLabel("Confirm change");
+        check(imported.state().portfolio.find("NEW_ASSET").has_value());
+        check(imported.removePosition("NEW_ASSET"));
         check(ui->OnEvent(Event::Escape));
         clickLabel("CSV / Excel");clickLabel("data/...");
         const std::string path=width==64 ? "data/example_broker.csv" : "data/example_broker.xlsx";

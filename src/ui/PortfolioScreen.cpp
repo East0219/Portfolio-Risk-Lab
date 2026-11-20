@@ -3,6 +3,7 @@
 #include "ui/Charts.hpp"
 #include "ui/PortfolioScreen.hpp"
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <iomanip>
 #include <limits>
@@ -22,7 +23,8 @@ std::string number(double value) { char buffer[64];auto end=std::to_chars(buffer
 struct PortfolioScreen::Impl {
     explicit Impl(AppController& app):app(app) { refresh(); }
     AppController& app;
-    PortfolioForm form;
+    PortfolioForm form,originalForm;
+    bool adding=false;
     std::string holdings="portfolio.csv",prices="prices.csv",feedback;
     int selected=0;
     std::vector<std::string> entries;
@@ -61,7 +63,7 @@ struct PortfolioScreen::Impl {
     }
 };
 PortfolioScreen::PortfolioScreen(AppController& app):impl_(std::make_shared<Impl>(app)) {}
-void PortfolioScreen::refresh() {cancel();impl_->feedback.clear();impl_->page=0;impl_->refresh();}
+void PortfolioScreen::refresh() {cancel();impl_->feedback.clear();impl_->page=0;impl_->adding=false;impl_->refresh();}
 void PortfolioScreen::openImport() {impl_->page=2;}
 void PortfolioScreen::select(std::size_t index) {
     if(index>=impl_->app.state().portfolio.size()) throw std::out_of_range("No holding at selected index");
@@ -85,20 +87,7 @@ bool PortfolioScreen::stage(PortfolioAction action) {
             if(!s.form.close.empty()) s.initial=PricePoint{s.form.date,parse(s.form.close)};
             s.target.clear();
             if(action==PortfolioAction::Add) {
-                if(const auto existing=trial.find(p.ticker)) {
-                    const auto& held=trial.at(*existing);
-                    const long double quantity=static_cast<long double>(held.quantity)+p.quantity;
-                    const long double cost=(static_cast<long double>(held.quantity)*held.averageCost+
-                        static_cast<long double>(p.quantity)*p.averageCost)/quantity;
-                    if(quantity>std::numeric_limits<double>::max() || !std::isfinite(cost))
-                        throw std::overflow_error("Portfolio arithmetic overflow");
-                    // Validate the submitted quantity and cost before aggregation.
-                    Portfolio submitted{{p}};
-                    s.target=p.ticker;
-                    p.quantity=static_cast<double>(quantity);
-                    p.averageCost=static_cast<double>(cost);
-                    trial.update(s.target,p);
-                } else trial.add(p);
+                trial.add(p);
             }
             else {
                 s.target=s.app.state().portfolio.at(static_cast<std::size_t>(s.selected)).ticker;
@@ -138,10 +127,7 @@ bool PortfolioScreen::confirm() {
     auto& s=*impl_;if(!s.action) {s.feedback="No action to confirm";return false;}
     bool ok=false;
     switch(*s.action) {
-    case PortfolioAction::Add:
-        ok=s.target.empty() ? s.app.addPosition(*s.position,s.initial) :
-            s.app.updatePosition(s.target,*s.position,s.initial);
-        break;
+    case PortfolioAction::Add: ok=s.app.addPosition(*s.position,s.initial);break;
     case PortfolioAction::Change: ok=s.app.updatePosition(s.target,*s.position,s.initial);break;
     case PortfolioAction::Delete: ok=s.app.removePosition(s.target);break;
     case PortfolioAction::Demo: ok=s.app.resetDemo();s.page=0;break;
@@ -150,7 +136,7 @@ bool PortfolioScreen::confirm() {
     case PortfolioAction::Save: ok=s.app.saveData(s.savedHoldings,s.savedPrices);break;
     case PortfolioAction::Load: ok=s.app.loadData(s.savedHoldings,s.savedPrices);break;
     }
-    cancel();s.feedback=s.app.view().feedback;if(ok) s.refresh();return ok;
+    cancel();s.feedback=s.app.view().feedback;if(ok) {s.adding=false;s.refresh();}return ok;
 }
 ftxui::Component PortfolioScreen::component(std::function<void()> back) {
     using namespace ftxui;auto s=impl_;
@@ -162,7 +148,17 @@ ftxui::Component PortfolioScreen::component(std::function<void()> back) {
     auto holdings=Input(&s->holdings,&tr("Holdings CSV"),single),prices=Input(&s->prices,&tr("Prices CSV"),single);
     // Capture a lightweight screen facade, not a raw pointer to its owner.
     auto self=*this;
-    auto add=Button(&tr("Add"),[self]() mutable{self.stage(PortfolioAction::Add);},actionStyle());
+    auto add=Button(&tr("Add"),[s,ticker]{
+        s->originalForm=s->form;s->adding=true;
+        s->form={"","1","","",s->originalForm.date,""};
+        if(s->form.date.empty()) {
+            const auto today=std::chrono::floor<std::chrono::days>(std::chrono::system_clock::now());
+            const std::chrono::year_month_day date{today};
+            std::ostringstream out;out<<int(date.year())<<'-'<<std::setw(2)<<std::setfill('0')<<unsigned(date.month())<<'-'<<std::setw(2)<<unsigned(date.day());
+            s->form.date=out.str();
+        }
+        s->feedback.clear();ticker->TakeFocus();
+    },actionStyle());
     auto change=Button(&tr("Edit"),[self]() mutable{self.stage(PortfolioAction::Change);},actionStyle(true));
     auto remove=Button(&tr("Delete"),[self]() mutable{self.stage(PortfolioAction::Delete);},actionStyle());
     auto save=Button(&tr("Save CSV"),[self]() mutable{self.stage(PortfolioAction::Save);},actionStyle());
@@ -173,23 +169,33 @@ ftxui::Component PortfolioScreen::component(std::function<void()> back) {
     auto newBook=Button(&tr("New portfolio"),[self]() mutable{self.stage(PortfolioAction::New);},actionStyle());
     auto leave=Button(&tr("Back"),std::move(back));
     auto buttons=Container::Horizontal({add,change,remove,leave});
+    auto confirmAdd=Button(&tr("Confirm addition"),[self,s]() mutable{
+        if(s->form.close.empty()){s->feedback="Error: Enter an initial close";return;}
+        self.stage(PortfolioAction::Add);
+    },actionStyle(true));
+    auto cancelAdd=Button(&tr("Cancel addition"),[s,list]{
+        s->form=s->originalForm;s->adding=false;s->feedback.clear();list->TakeFocus();
+    },actionStyle());
+    auto draftButtons=Container::Horizontal({confirmAdd,cancelAdd});
     auto files=Button(&tr("Manage files"),[s]{s->feedback.clear();s->page=3;},actionStyle());
     auto import=Button(&tr("Import table"),[s]{s->page=2;},actionStyle());
     auto tools=Container::Horizontal({pricePage,files,import});
     s->inputs={ticker,quantity,cost,category,holdings,prices,date,close};
     s->controls={list,ticker,quantity,cost,category,date,close,pricePage,files,import,add,change,remove,leave};
-    auto layout=Container::Vertical({list,ticker,quantity,cost,category,date,close,tools,buttons});
-    auto renderer=Renderer(layout,[s,list,ticker,quantity,cost,category,date,close,tools,buttons] {
+    auto layout=Container::Vertical({Maybe(list,[s]{return !s->adding;}),ticker,quantity,cost,category,date,close,
+        Maybe(tools,[s]{return !s->adding;}),Maybe(buttons,[s]{return !s->adding;}),
+        Maybe(draftButtons,[s]{return s->adding;})});
+    auto renderer=Renderer(layout,[s,list,ticker,quantity,cost,category,date,close,tools,buttons,draftButtons] {
         auto field=[](const std::string& label,const Component& control) {
             return vbox({text(label)|color(theme::history),control->Render()|bgcolor(theme::paper)|xflex})|flex;
         };
-        return vbox({text(tr("Portfolio editor | select holding, edit fields, then action"))|bold|color(theme::history),
-            list->Render()|vscroll_indicator|yframe|size(HEIGHT,LESS_THAN,4),
+        return vbox({text(s->adding ? tr("New asset") : tr("Portfolio editor | select holding, edit fields, then action"))|bold|color(theme::history),
+            s->adding ? text("") : list->Render()|vscroll_indicator|yframe|size(HEIGHT,LESS_THAN,4),
             separator(),hbox({field(tr("Ticker"),ticker),text("  "),field(tr("Quantity"),quantity)}),
             hbox({field(tr("Average cost"),cost),text("  "),field(tr("Asset class"),category)}),
             hbox({field(tr("Date"),date),text("  "),field(tr("Close"),close)}),
-            buttons->Render(),paragraph(localizedStatus(s->feedback))|color(theme::warning),
-            separator(),tools->Render()})|border|bgcolor(theme::card);
+            (s->adding ? draftButtons : buttons)->Render(),paragraph(localizedStatus(s->feedback))|color(theme::warning),
+            separator(),s->adding ? text("") : tools->Render()})|border|bgcolor(theme::card);
     });
     MenuOption datesOption;datesOption.on_change=[s]{s->selectDay();};
     auto days=Menu(&s->dates,&s->observation,datesOption);
@@ -240,7 +246,7 @@ ftxui::Component PortfolioScreen::component(std::function<void()> back) {
             text(""),hbox({action(tr("Confirm change"),!s->cancelSelected,s->acceptBox),text("  "),
             action(tr("Cancel change"),s->cancelSelected,s->cancelBox)})})|border|bgcolor(theme::card);
     });
-    return CatchEvent(surface,[s,self](Event event) mutable {
+    return CatchEvent(surface,[s,self,ticker,quantity,cost,category,date,close,confirmAdd,cancelAdd](Event event) mutable {
         if(self.pending()) {
             bool accept=event==Event::Return && !s->cancelSelected;
             bool cancel=event==Event::Escape || (event==Event::Return && s->cancelSelected);
@@ -252,6 +258,13 @@ ftxui::Component PortfolioScreen::component(std::function<void()> back) {
             else if(cancel){self.cancel();s->feedback="Cancelled";}
             else if(event==Event::Tab || event==Event::TabReverse || event==Event::ArrowLeft || event==Event::ArrowRight)
                 s->cancelSelected=!s->cancelSelected;
+            return true;
+        }
+        if(s->adding && (event==Event::Tab || event==Event::TabReverse)) {
+            Components fields{ticker,quantity,cost,category,date,close,confirmAdd,cancelAdd};
+            std::size_t current=0;
+            for(std::size_t i=0;i<fields.size();++i)if(fields[i]->Focused())current=i;
+            fields[(current+(event==Event::Tab ? 1 : fields.size()-1))%fields.size()]->TakeFocus();
             return true;
         }
         if(s->page==0 && (event==Event::Tab || event==Event::TabReverse)) {

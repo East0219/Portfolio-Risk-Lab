@@ -74,6 +74,9 @@ void LineChart::curve(const std::vector<Sample>& samples) {
         previousX=x;previousY=y;
     }
 }
+void LineChart::label(int column,int row,const std::string& value) {
+    canvas_.DrawText(column*2,row*4,value,theme::ink);
+}
 Element LineChart::render() const {
     return std::make_shared<ChartCanvas>(canvas_)|size(WIDTH,EQUAL,width_)|size(HEIGHT,EQUAL,height_);
 }
