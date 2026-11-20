@@ -10,6 +10,10 @@
 
 namespace risktree {
 namespace {
+std::string displayPath(const std::filesystem::path& path) {
+    const auto bytes=path.u8string();
+    return {bytes.begin(),bytes.end()};
+}
 [[noreturn]] void fail(const std::string& source, std::size_t line, const std::string& reason) {
     throw CsvError(source + ":" + std::to_string(line) + ": " + reason);
 }
@@ -103,10 +107,10 @@ void save(const std::filesystem::path& path, Write write) {
     auto contents = buffer();
     write(contents);
     std::ofstream output(path, std::ios::binary | std::ios::trunc);
-    if (!output) throw CsvError(path.string() + ": cannot open for writing");
+    if (!output) throw CsvError(displayPath(path) + ": cannot open for writing");
     emit(output, contents.str());
     output.close();
-    if (!output) throw CsvError(path.string() + ": close/write failed");
+    if (!output) throw CsvError(displayPath(path) + ": close/write failed");
 }
 } // namespace
 std::vector<std::string> CsvStorage::parseRow(const std::string& line) { return fields(line); }
@@ -148,13 +152,13 @@ void CsvStorage::writePrices(std::ostream& output, const std::vector<PriceSeries
 }
 Portfolio CsvStorage::loadPortfolio(const std::filesystem::path& path) {
     std::ifstream input(path, std::ios::binary);
-    if (!input) throw CsvError(path.string() + ": cannot open for reading");
-    return readPortfolio(input, path.string());
+    if (!input) throw CsvError(displayPath(path) + ": cannot open for reading");
+    return readPortfolio(input, displayPath(path));
 }
 std::vector<PriceSeries> CsvStorage::loadPrices(const std::filesystem::path& path) {
     std::ifstream input(path, std::ios::binary);
-    if (!input) throw CsvError(path.string() + ": cannot open for reading");
-    return readPrices(input, path.string());
+    if (!input) throw CsvError(displayPath(path) + ": cannot open for reading");
+    return readPrices(input, displayPath(path));
 }
 void CsvStorage::savePortfolio(const std::filesystem::path& path, const Portfolio& portfolio) {
     save(path, [&](auto& output) { writePortfolio(output, portfolio); });
