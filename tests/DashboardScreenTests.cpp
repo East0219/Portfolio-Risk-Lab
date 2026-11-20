@@ -59,16 +59,18 @@ void runDashboardTests() {
     }
     auto ring=Screen::Create(Dimension::Fixed(27),Dimension::Fixed(12));
     Render(ring,allocationRing({0.5,1.0},{theme::history,theme::future},"46.00")|bgcolor(theme::paper));
-    int leftDots=0,rightDots=0;
+    // Interior cells are solid. Outside and inside the hole use the panel.
+    check(ring.CellAt(2,5).background_color==theme::future);
+    check(ring.CellAt(24,5).background_color==theme::history);
+    check(ring.CellAt(0,0).background_color==theme::paper);
+    check(ring.CellAt(13,4).background_color==theme::paper);
+    bool edge=false;
     for(int y=0;y<12;++y)for(int x=0;x<27;++x) {
-        const auto& cell=ring.CellAt(x,y);
-        check(cell.background_color==theme::paper);
-        if(cell.character.size()==3 && cell.character[0]==char(0xe2) && (static_cast<unsigned char>(cell.character[1])&0xfc)==0xa0) {
-            if(x<13 && cell.foreground_color==theme::future)++leftDots;
-            if(x>13 && cell.foreground_color==theme::history)++rightDots;
-        }
+        const auto& ch=ring.CellAt(x,y).character;
+        check(!(ch.size()==3 && ch[0]==char(0xe2) && (static_cast<unsigned char>(ch[1])&0xfc)==0xa0));
+        edge|=ch.size()==3;
     }
-    check(leftDots>0 && rightDots>0);
+    check(edge);
     check(ring.ToString().find("46.00")!=std::string::npos);
     const auto text=draw(dashboard);
     for(const auto& label:{"Dashboard","Total value: 46.00","Total cost: 36.00","Total P/L: GAIN +10.00",
