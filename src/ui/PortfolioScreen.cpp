@@ -24,7 +24,7 @@ std::string number(double value) { char buffer[64];auto end=std::to_chars(buffer
 struct PortfolioScreen::Impl {
     explicit Impl(AppController& app):app(app) { refresh(); }
     AppController& app;
-    PortfolioForm form,originalForm;
+    PortfolioForm form,originalForm,loadedForm;
     bool adding=false;
     std::string holdings="portfolio.csv",prices="prices.csv",feedback;
     int selected=0;
@@ -54,7 +54,7 @@ struct PortfolioScreen::Impl {
     std::vector<std::weak_ptr<ftxui::ComponentBase>> controls,inputs;
     void refresh() {
         dates.clear();entries.clear();for(const auto& p:app.state().portfolio.positions()) entries.push_back(p.ticker+tr(" | qty ")+number(p.quantity));
-        if(entries.empty()) { entries.push_back(tr("(no holdings)"));selected=0;form={};return; }
+        if(entries.empty()) { entries.push_back(tr("(no holdings)"));selected=0;form={};loadedForm={};return; }
         if(selected<0 || static_cast<std::size_t>(selected)>=app.state().portfolio.size()) selected=0;
         const auto& p=app.state().portfolio.at(static_cast<std::size_t>(selected));
         form={p.ticker,number(p.quantity),number(p.averageCost),p.assetClass};
@@ -66,6 +66,7 @@ struct PortfolioScreen::Impl {
         else for(const auto& series:app.state().history) if(series.ticker()==p.ticker) {
             if(const auto i=series.findDate(form.date)) form.close=number(series.at(*i).close);
         }
+        loadedForm=form;
     }
 };
 PortfolioScreen::PortfolioScreen(AppController& app):impl_(std::make_shared<Impl>(app)) {}
@@ -90,7 +91,12 @@ bool PortfolioScreen::stage(PortfolioAction action) {
             Position p{s.form.ticker,parse(s.form.quantity),parse(s.form.averageCost),s.form.assetClass};
             auto trial=s.app.state().portfolio;
             s.initial.reset();
-            if(!s.form.close.empty()) s.initial=PricePoint{s.form.date,parse(s.form.close)};
+            if(!s.form.close.empty()) {
+                const double close=parse(s.form.close);
+                if(action==PortfolioAction::Add || s.form.date!=s.loadedForm.date ||
+                   s.loadedForm.close.empty() || close!=parse(s.loadedForm.close))
+                    s.initial=PricePoint{s.form.date,close};
+            }
             s.target.clear();
             if(action==PortfolioAction::Add) {
                 trial.add(p);
@@ -120,7 +126,19 @@ bool PortfolioScreen::stage(PortfolioAction action) {
         const auto detail=s.position ? s.position->ticker+tr(" qty=")+number(s.position->quantity)+tr(" cost=")+number(s.position->averageCost)
             : action==PortfolioAction::Delete ? s.target : s.holdings+" + "+s.prices;
         s.feedback=std::string(tr("Confirm "))+label+detail+tr("? Enter = confirm | Esc = cancel");
-        if(s.position && s.initial)s.feedback+="   "+s.initial->date+"   "+tr("Close")+" "+number(s.initial->close);
+        if(s.position && s.initial) {
+            std::optional<double> previous;
+            const auto& history=s.app.state().history;
+            auto series=std::find_if(history.begin(),history.end(),[&](const auto& item){
+                return item.ticker()==s.position->ticker;
+            });
+            if(series==history.end() && action==PortfolioAction::Change)
+                series=std::find_if(history.begin(),history.end(),[&](const auto& item){return item.ticker()==s.target;});
+            if(series!=history.end())
+                if(const auto index=series->findDate(s.initial->date)) previous=series->at(*index).close;
+            s.feedback+="   "+s.initial->date+"   "+tr("Close")+" "+
+                (previous ? number(*previous)+" -> " : "")+number(s.initial->close);
+        }
         if(action==PortfolioAction::Demo) s.feedback=tr("Restore example")+"? Enter / Esc";
         if(action==PortfolioAction::New) s.feedback=tr("Start empty? Unsaved data will be replaced. Enter / Esc");
         if(action==PortfolioAction::SetPrice || action==PortfolioAction::DeletePrice)

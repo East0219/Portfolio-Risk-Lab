@@ -15,11 +15,14 @@ struct HistoricalAnalysisScreen::Impl {
     std::optional<HistoricalAnalysis> result;
     std::string first,last,feedback;
     bool example=true;
+    bool showContributions=false;
+    int contributionRow=0;
     std::vector<std::weak_ptr<ftxui::ComponentBase>> controls,inputs;
 };
 HistoricalAnalysisScreen::HistoricalAnalysisScreen(const AppController& app):impl_(std::make_shared<Impl>(app)) {refresh();}
 void HistoricalAnalysisScreen::refresh() {
     auto& s=*impl_;s.result.reset();s.analyzer.reset();s.first.clear();s.last.clear();
+    s.showContributions=false;s.contributionRow=0;
     s.example=s.app.state().exampleData;
     try {
         s.analyzer.emplace(s.app.state().portfolio,s.app.state().history);
@@ -33,6 +36,7 @@ bool HistoricalAnalysisScreen::setDates(std::string first,std::string last) {
 }
 bool HistoricalAnalysisScreen::apply() {
     auto& s=*impl_;s.result.reset();
+    s.contributionRow=0;
     try {
         if(!s.analyzer || s.analyzer->empty()) {s.feedback="No common historical observations / no holdings";return false;}
         s.result=s.analyzer->analyzeDates(s.first,s.last);
@@ -106,17 +110,40 @@ ftxui::Component HistoricalAnalysisScreen::component(std::function<void()> back,
     auto applyButton=Button(&tr("Apply"),[self]() mutable{self.apply();},actionStyle(true));
     auto full=Button(&tr("Full period"),[self]() mutable{self.refresh();},actionStyle());
     auto leave=Button(&tr("Back"),std::move(back),actionStyle());
-    s->inputs={first,last};s->controls={first,last,applyButton,full,leave};
-    auto buttons=Container::Horizontal({applyButton,full,leave});
+    auto contributions=Button(&tr("Contributions"),[s]{s->showContributions=!s->showContributions;},actionStyle());
+    s->inputs={first,last};s->controls={first,last,applyButton,full,contributions,leave};
+    auto buttons=Container::Horizontal({applyButton,full,contributions,leave});
     auto layout=Container::Vertical({first,last,buttons});
     auto renderer=Renderer(layout,[s,self,first,last,buttons,dimensions] {
         const auto size=dimensions();
-        return vbox({text(s->example ? tr("Historical Analysis | SYNTHETIC EXAMPLE") : tr("Historical Analysis | personal data"))|bold,
+        Element body;
+        if(s->showContributions && s->result) {
+            const auto& period=*s->result;
+            const auto& state=s->app.state();
+            Elements rows;
+            for(const auto& item:RiskAnalyzer::contributions(state.portfolio,state.history,period)) {
+                auto row=paragraph(item.ticker+"   "+displayNumber(item.profitLoss))|
+                    color(item.profitLoss<0 ? theme::loss : theme::gain);
+                if(static_cast<int>(rows.size())==s->contributionRow) row=row|focus;
+                rows.push_back(std::move(row));
+            }
+            body=vbox({text(period.startDate+" -> "+period.endDate),
+                text(tr("   P/L change ")+displayNumber(period.profitLoss)),
+                vbox(std::move(rows))|vscroll_indicator|yframe|flex,
+                text("PgUp / PgDn")})|flex;
+        } else body=self.render(size.dimx,size.dimy);
+        return vbox({text(s->example ? tr("Historical Analysis | SYNTHETIC EXAMPLE") : tr("Historical Analysis | imported data"))|bold,
             hbox({text(tr("Start ")),first->Render(),text(tr(" End ")),last->Render()}),buttons->Render(),
-            self.render(size.dimx,size.dimy),paragraph(localizedStatus(s->feedback))|color(theme::warning),
+            body,paragraph(localizedStatus(s->feedback))|color(theme::warning),
             text(tr("Dates update on edit | Tab focus | Enter Apply | Esc/Back return"))})|border|bgcolor(theme::card);
     });
-    return CatchEvent(renderer,[s](Event event) {
+    return CatchEvent(renderer,[s,self](Event event) {
+        if(s->showContributions && s->result && !self.typing() &&
+            (event==Event::PageUp || event==Event::PageDown)) {
+            const int lastRow=static_cast<int>(s->app.state().portfolio.size())-1;
+            s->contributionRow=std::clamp(s->contributionRow+(event==Event::PageUp ? -3 : 3),0,lastRow);
+            return true;
+        }
         if(event!=Event::Tab && event!=Event::TabReverse) return false;
         std::size_t current=0;
         for(std::size_t i=0;i<s->controls.size();++i)

@@ -1,5 +1,6 @@
 #include "RiskAnalyzer.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <iomanip>
 #include <locale>
@@ -59,6 +60,22 @@ bool RiskAnalyzer::matchesLinear(std::size_t begin, std::size_t end) const {
         a->maxDrawdown == b->maxDrawdown && a->maxIndex == b->maxIndex &&
         a->minIndex == b->minIndex && a->drawdownPeakIndex == b->drawdownPeakIndex &&
         a->drawdownTroughIndex == b->drawdownTroughIndex;
+}
+
+std::vector<HistoricalContribution> RiskAnalyzer::contributions(const Portfolio& portfolio,
+    const std::vector<PriceSeries>& history, const HistoricalAnalysis& period) {
+    std::vector<HistoricalContribution> result;
+    result.reserve(portfolio.size());
+    for(const auto& position:portfolio.positions()) {
+        const auto series=std::find_if(history.begin(),history.end(),[&](const auto& item){
+            return item.ticker()==position.ticker;
+        });
+        if(series==history.end()) throw std::invalid_argument("Missing price series for "+position.ticker);
+        const auto first=series->findDate(period.startDate), last=series->findDate(period.endDate);
+        if(!first || !last) throw std::invalid_argument("No common historical dates for holdings");
+        result.push_back({position.ticker,position.quantity*(series->at(*last).close-series->at(*first).close)});
+    }
+    return result;
 }
 
 } // namespace risktree

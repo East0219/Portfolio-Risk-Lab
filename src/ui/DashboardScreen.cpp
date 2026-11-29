@@ -24,7 +24,7 @@ ftxui::Element DashboardScreen::render(int width, bool byClass) const {
     using namespace ftxui;
     const auto& state=app_.state();
     Elements content{text(tr("Dashboard"))|bold|color(theme::history),
-        paragraph(state.exampleData ? tr("SYNTHETIC EXAMPLE DATA - not real market prices") : tr("Personal portfolio data"))};
+        paragraph(state.exampleData ? tr("SYNTHETIC EXAMPLE DATA - not real market prices") : tr("Imported portfolio data"))};
     if(!state.currentValuation || !state.historical || state.valueCurve.empty()) {
         content.push_back(paragraph(tr("No holdings / no analysis available. Use Portfolio (2) to add holdings or load CSV.")));
         return vbox(std::move(content))|bgcolor(theme::card);

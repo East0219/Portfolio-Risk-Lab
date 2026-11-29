@@ -35,6 +35,11 @@ void runAppControllerTests() {
         std::filesystem::path directory;
         ~Cleanup() {std::error_code error;std::filesystem::remove_all(directory,error);}
     } cleanup{fixture};
+    const auto demoHoldings=fixture/"demo-holdings.csv", demoPrices=fixture/"demo-prices.csv";
+    AppController demoApp;
+    check(demoApp.saveData(demoHoldings,demoPrices));
+    check(demoApp.loadData(demoHoldings,demoPrices) && demoApp.state().exampleData);
+    check(demoApp.state().historical->endValue==value);
     const auto holdings=fixture/"holdings.csv", prices=fixture/"prices.csv";
     check(app.saveData(holdings,prices));
     AppController restored;

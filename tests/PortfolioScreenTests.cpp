@@ -204,7 +204,7 @@ void runPortfolioScreenTests() {
         check(imported.removePosition("NEW_ASSET"));
         check(ui->OnEvent(Event::Escape));
         clickLabel("CSV / Excel");clickLabel("data/...");
-        const std::string path=width==64 ? "data/example_broker.csv" : "data/example_broker.xlsx";
+        const std::string path=width==64 ? "tests/broker.csv" : "data/example_broker.xlsx";
         for(char c:path)ui->OnEvent(Event::Character(c));
         clickLabel("Open file");clickLabel("Preview");
         check(imported.state().exampleData);
@@ -214,8 +214,8 @@ void runPortfolioScreenTests() {
         if(width==64) {
             clickLabel(path);
             ui->OnEvent(Event::End);
-            for(int i=0;i<3;++i)ui->OnEvent(Event::Backspace);
-            for(char c:std::string("xlsx"))ui->OnEvent(Event::Character(c));
+            for(std::size_t i=0;i<path.size();++i)ui->OnEvent(Event::Backspace);
+            for(char c:std::string("data/example_broker.xlsx"))ui->OnEvent(Event::Character(c));
             clickLabel("Open file");
         }
         clickLabel("Next sheet");clickLabel("Switch type");
@@ -280,6 +280,20 @@ void runPortfolioScreenTests() {
         clickLabel("Load CSV");clickLabel("Confirm change");
         check(!imported.state().exampleData && imported.state().historical->endValue==144546);
         clickLabel("Import CSV / Excel");check(contents().find("Import table")!=std::string::npos);
+    }
+    {
+        AppController renamed;
+        check(renamed.replaceData(Portfolio{{{"A",1,10},{"B",1,80}}},
+            {PriceSeries{"A",{{"2026-01-01",10}}},PriceSeries{"B",{{"2026-01-01",80}}}}));
+        check(renamed.removePosition("B"));
+        PortfolioScreen change(renamed);
+        auto draft=change.form();draft.ticker="B";draft.close="10.00";change.setForm(draft);
+        check(change.stage(PortfolioAction::Change) && change.confirm());
+        check(renamed.state().currentValuation->positions.front().currentPrice==80);
+        draft=change.form();draft.close="75";change.setForm(draft);
+        check(change.stage(PortfolioAction::Change));
+        check(change.feedback().find("80 -> 75")!=std::string::npos);
+        check(change.confirm() && renamed.state().currentValuation->positions.front().currentPrice==75);
     }
     std::cout<<"PortfolioScreen: "<<checks<<" checks passed.\n";
 }

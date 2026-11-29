@@ -201,7 +201,9 @@ ftxui::Component importScreen(AppController& app,std::function<void()> back,
     });
     auto apply=button(tr("Confirm import"),[s,&app,back]{
         if(!s->preview || s->revision!=app.state().revision)throw std::invalid_argument(tr("Preview first"));
-        if(!app.replaceData(s->preview->portfolio,s->preview->history))throw std::runtime_error(app.view().feedback);
+        const bool synthetic=s->kind==ImportKind::History && app.state().exampleData;
+        if(!app.replaceData(s->preview->portfolio,s->preview->history,synthetic))
+            throw std::runtime_error(app.view().feedback);
         s->invalidate();back();
     });
     auto cancel=button(tr("Back"),[s,back]{s->invalidate();back();});

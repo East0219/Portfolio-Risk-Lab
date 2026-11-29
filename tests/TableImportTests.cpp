@@ -5,7 +5,7 @@ using namespace risktree;
 void runTableImportTests() {
     int checks=0;
     auto check=[&](bool ok){if(!ok)throw std::runtime_error("Import test "+std::to_string(checks+1));++checks;};
-    auto table=openTables("data/example_broker.csv").at(0);
+    auto table=openTables("tests/broker.csv").at(0);
     auto columns=matchHeaders(table.rows.front());
     auto holdings=[&](const std::vector<std::string>& prices={}) {
         return previewTable(table,0,columns,ImportKind::Holdings,"2026-03-01",{},{},prices);
@@ -30,5 +30,15 @@ void runTableImportTests() {
     auto merged=previewTable(prices,0,matchHeaders(prices.rows[0]),ImportKind::History,"",data.portfolio,data.history);
     check(merged.history[1].size()==2 && merged.history[0].at(0).close==75);
     check(data.history[0].at(0).close==70000);
+    auto multiline=workbook.front();
+    multiline.rows[1][4]="Equity\nDomestic";
+    bool rejected=false;
+    try {
+        (void)previewTable(multiline,0,matchHeaders(multiline.rows[0]),ImportKind::Holdings,"2026-03-01",{},{});
+    } catch(const std::invalid_argument& error) {
+        const std::string message=error.what();
+        rejected=message.starts_with(multiline.name+" #2") && message.find("Column 5")!=message.npos;
+    }
+    check(rejected);
     std::cout<<"TableImport: "<<checks<<" checks passed.\n";
 }

@@ -75,6 +75,28 @@ void runWhatIfScreenTests() {
     check(screen.setPreset(ScenarioPreset::Neutral));checkNear(screen.summary()->after.totalValue,40);
     check(app.state().portfolio.at(0).quantity==2 && app.state().history[0].at(1).close==10);
     check(screen.latestCustom()==customBeforePreset);
+    check(screen.setPreset(ScenarioPreset::Custom));
+    checkNear(screen.summary()->after.totalValue,38);
+    {
+        WhatIfScreen retained(app);
+        check(retained.setPreset(ScenarioPreset::Pessimistic));
+        check(retained.setPattern(ScenarioPattern::CrashRecovery));
+        const auto baseline=*retained.result();
+        check(retained.setTarget(30,7.0));
+        const auto customResult=retained.latestCustom();
+        check(retained.setPreset(ScenarioPreset::Optimistic));
+        check(retained.setPattern(ScenarioPattern::Oscillating));
+        check(retained.setPreset(ScenarioPreset::Custom));
+        for(std::size_t day=0;day<=30;++day)
+            checkNear(retained.result()->values().at(day).close,customResult->values().at(day).close);
+        checkNear(retained.summary()->risk.maxDrawdown,customResult->summary().risk.maxDrawdown);
+        check(retained.setTarget(30,{}));
+        for(std::size_t day=0;day<=30;++day)
+            checkNear(retained.result()->values().at(day).close,baseline.values().at(day).close);
+        check(retained.setChange("A","+10"));
+        checkNear(retained.result()->prices().front().at(30).close,11);
+        check(!retained.setChange("A","+-10"));
+    }
     for(const auto& bad:{"-100","-101","nan","inf","","1x"," 10"}) {
         const auto lastValid=screen.latestCustom();
         check(!screen.setChange("A",bad));check(screen.latestCustom()==lastValid);check(!screen.result() && !screen.summary() && screen.curve().empty());
