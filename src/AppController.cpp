@@ -3,6 +3,7 @@
 #include "CsvStorage.hpp"
 #include "ui/AppTerminal.hpp"
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <iomanip>
 #include <cstdio>
@@ -14,6 +15,7 @@
 #include <io.h>
 #include <windows.h>
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 namespace risktree {
@@ -48,7 +50,7 @@ public:
         const auto stamp=std::chrono::steady_clock::now().time_since_epoch().count();
         for(unsigned attempt=0;attempt<100;++attempt) {
             auto scratch=destination_.parent_path()/(".risktree-save-"+std::to_string(stamp)+"-"+std::to_string(attempt));
-            if(std::filesystem::create_directory(scratch)) {
+            if(createStagingDirectory(scratch)) {
                 scratch_=std::move(scratch);
                 return;
             }
@@ -67,6 +69,10 @@ public:
     void install() {
         validateDestination(destination_);
         if(std::filesystem::exists(destination_)) {
+#ifndef _WIN32
+            const auto permissions=std::filesystem::status(destination_).permissions();
+            std::filesystem::permissions(staged(),permissions,std::filesystem::perm_options::replace);
+#endif
             std::filesystem::rename(destination_,backup());
             backedUp_=true;
         }
@@ -93,6 +99,18 @@ public:
             throw std::invalid_argument(tr("CSV destination must be a regular file"));
     }
 private:
+    static bool createStagingDirectory(const std::filesystem::path& path) {
+#ifdef _WIN32
+        return std::filesystem::create_directory(path);
+#else
+        // Staged data and backups carry the same privacy needs as the originals.
+        if(::mkdir(path.c_str(),S_IRWXU)==0)return true;
+        const int error=errno;
+        if(error==EEXIST)return false;
+        throw std::filesystem::filesystem_error("Could not create CSV staging directory",path,
+                                                std::error_code(error,std::generic_category()));
+#endif
+    }
     std::filesystem::path destination_,scratch_;
     bool backedUp_=false,installed_=false;
 };

@@ -60,6 +60,16 @@ void runPortfolioScreenTests() {
         return std::string(std::istreambuf_iterator<char>(file),{});
     };
     const auto beforeHoldings=contentsOf(holdings),beforePrices=contentsOf(history);
+#ifndef _WIN32
+    namespace fs=std::filesystem;
+    const auto holdingsPermissions=fs::perms::owner_read|fs::perms::owner_write;
+    const auto historyPermissions=holdingsPermissions|fs::perms::group_read;
+    fs::permissions(holdings,holdingsPermissions,fs::perm_options::replace);
+    fs::permissions(history,historyPermissions,fs::perm_options::replace);
+    check(app.saveData(holdings,history));
+    check(fs::status(holdings).permissions()==holdingsPermissions);
+    check(fs::status(history).permissions()==historyPermissions);
+#endif
     check(!app.saveData(holdings,dir));
     check(contentsOf(holdings)==beforeHoldings);
     AppController unsaved;
