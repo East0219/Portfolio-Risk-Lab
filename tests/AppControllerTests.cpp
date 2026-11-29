@@ -1,6 +1,8 @@
 #include "AppController.hpp"
 #include "ui/AppTerminal.hpp"
 #include <iostream>
+#include <fstream>
+#include <chrono>
 #include <stdexcept>
 namespace {
 int checks=0;
@@ -24,6 +26,46 @@ void runAppControllerTests() {
         ? std::filesystem::path{"data"} : std::filesystem::path{"../data"};
     check(app.loadData(dataRoot/"sample_portfolio.csv",dataRoot/"sample_prices.csv"));
     check(!app.state().exampleData && app.state().historical->endValue==2905);
+    // A failed reload must preserve the published analysis, not just the holdings.
+    const auto fixture=std::filesystem::temp_directory_path()/
+        ("risktree-reload-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    if(!std::filesystem::create_directory(fixture))
+        throw std::runtime_error("Could not create CSV reload fixture");
+    struct Cleanup {
+        std::filesystem::path directory;
+        ~Cleanup() {std::error_code error;std::filesystem::remove_all(directory,error);}
+    } cleanup{fixture};
+    const auto holdings=fixture/"holdings.csv", prices=fixture/"prices.csv";
+    check(app.saveData(holdings,prices));
+    AppController restored;
+    check(restored.loadData(holdings,prices));
+    check(restored.state().valueCurve.size()==app.state().valueCurve.size());
+    const auto revision=restored.state().revision;
+    const auto& original=app.state();
+    {
+        std::ofstream invalid(prices,std::ios::app);
+        invalid<<"BROKEN,2026-01-01,0\n";
+        invalid.close();
+        check(bool(invalid));
+    }
+    check(!restored.loadData(holdings,prices));
+    const auto& retained=restored.state();
+    check(retained.revision==revision && !retained.exampleData);
+    check(retained.portfolio.size()==original.portfolio.size());
+    check(retained.historical && retained.historical->endValue==original.historical->endValue);
+    check(retained.valueCurve.size()==original.valueCurve.size());
+    for(std::size_t day=0;day<original.valueCurve.size();++day) {
+        check(retained.valueCurve[day].date==original.valueCurve[day].date);
+        check(retained.valueCurve[day].close==original.valueCurve[day].close);
+    }
+    check(retained.comparison && retained.comparison->rows.size()==original.comparison->rows.size());
+    for(std::size_t i=0;i<original.comparison->rows.size();++i) {
+        const auto& actual=retained.comparison->rows[i];
+        const auto& expected=original.comparison->rows[i];
+        check(actual.name==expected.name);
+        check(actual.summary.after.totalValue==expected.summary.after.totalValue);
+        check(actual.summary.risk.maxDrawdown==expected.summary.risk.maxDrawdown);
+    }
     check(app.replaceData(Portfolio{},{}));check(!app.state().historical && app.state().scenarios.empty());
     for(int i=0;i<6;++i) {app.selectScreen(i);check(!app.view().lines.empty());}
     check(app.resetDemo() && app.state().historical->endValue==value);
