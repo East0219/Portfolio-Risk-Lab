@@ -11,7 +11,8 @@
 #include <stdexcept>
 namespace risktree::ui {
 namespace {
-double percent(const std::string& text) {
+double percent(std::string_view text) {
+    if(text.starts_with('+') && text.size()>1 && text[1]!='-' && text[1]!='+') text.remove_prefix(1);
     double value=0;const auto parsed=std::from_chars(text.data(),text.data()+text.size(),value);
     if(parsed.ec!=std::errc{} || parsed.ptr!=text.data()+text.size() || !std::isfinite(value))
         throw std::invalid_argument("Enter a finite percentage without spaces");
@@ -39,6 +40,12 @@ struct WhatIfScreen::Impl {
     std::vector<std::weak_ptr<ftxui::ComponentBase>> controls;
     std::weak_ptr<ftxui::ComponentBase> input;
     std::vector<PriceTargets> targets;
+    struct CustomInputs {
+        int pattern;
+        std::vector<std::string> rates;
+        std::vector<PriceTargets> targets;
+    };
+    std::optional<CustomInputs> customInputs;
     static bool hasTargets(const PriceTargets& entries) {
         return std::any_of(entries.begin(),entries.end(),[](const auto& price){return price.has_value();});
     }
@@ -68,7 +75,7 @@ struct WhatIfScreen::Impl {
 WhatIfScreen::WhatIfScreen(const AppController& app):impl_(std::make_shared<Impl>(app)) {refresh();}
 void WhatIfScreen::refresh() {
     auto& s=*impl_;s.engine.reset();s.baseResult.reset();s.result.reset();s.summary.reset();s.curve.clear();s.tickers.clear();s.rates.clear();s.past.clear();
-    s.custom.reset();s.revision=s.app.state().revision;
+    s.custom.reset();s.customInputs.reset();s.revision=s.app.state().revision;
     s.dragOriginal.reset();endDrag();s.zoom=false;s.original.clear();s.assumed.clear();s.quantities.clear();s.pastRisk={};
     s.preset=1;s.pattern=0;s.ticker=0;s.detail=0;s.scroll=0;s.rateText="0";s.example=s.app.state().exampleData;
     try {
@@ -100,7 +107,12 @@ void WhatIfScreen::refresh() {
 bool WhatIfScreen::setPreset(ScenarioPreset preset) {
     auto& s=*impl_;s.preset=static_cast<int>(preset);
     s.targets.assign(s.tickers.size(),{});
-    if(s.preset>=0 && s.preset<3) {
+    if(preset==ScenarioPreset::Custom && s.customInputs) {
+        s.pattern=s.customInputs->pattern;
+        s.rates=s.customInputs->rates;
+        s.targets=s.customInputs->targets;
+        s.rateText=s.rates[s.ticker];
+    } else if(s.preset>=0 && s.preset<3) {
         const std::string value=s.preset==0 ? "10" : s.preset==1 ? "0" : "-20";
         for(auto& rate:s.rates) rate=value;
         s.rateText=value;
@@ -135,7 +147,11 @@ bool WhatIfScreen::apply() {
             const auto& point=generated.values().at(day);s.curve.push_back({point.date,point.close,true});
         }
         s.result=std::move(generated);s.summary=std::move(summary);
-        if(s.preset==3)s.custom=std::make_shared<const ScenarioResult>(*s.result);
+        if(s.preset==3) {
+            auto custom=std::make_shared<const ScenarioResult>(*s.result);
+            s.customInputs=Impl::CustomInputs{s.pattern,s.rates,s.targets};
+            s.custom=std::move(custom);
+        }
         s.feedback="Assumptions only. Fixed holdings; no fees/taxes/dividends.";return true;
     } catch(const std::exception& e) {s.feedback="Error: "+std::string(e.what());return false;}
 }
@@ -149,6 +165,7 @@ bool WhatIfScreen::setTarget(int day,std::optional<double> price) {
         auto result=s.withTargets(*s.baseResult,targets);
         auto summary=result.summary();
         auto custom=std::make_shared<const ScenarioResult>(result);
+        s.customInputs=Impl::CustomInputs{s.pattern,s.rates,targets};
         s.targets=std::move(targets);
         s.result=std::move(result);
         s.summary=std::move(summary);
@@ -357,7 +374,7 @@ ftxui::Component WhatIfScreen::component(std::function<void()> back,std::functio
         auto arrow=[](const std::string& label,bool enabled,Box& box) {
             return text(label)|color(enabled ? theme::history : theme::grid)|reflect(box);
         };
-        return vbox({hbox({text(tr("What-if Simulator | ")+std::string(s->example ? tr("SYNTHETIC EXAMPLE") : tr("personal data")))|bold,
+        return vbox({hbox({text(tr("What-if Simulator | ")+std::string(s->example ? tr("SYNTHETIC EXAMPLE") : tr("imported data")))|bold,
                 filler(),text(language()==Language::Korean ? "가상 경로 · 예측 아님" : "NOT A FORECAST")|color(theme::warning)}),
             presets->Render()|xframe,
             patterns->Render()|xframe,hbox({tickers->Render()|xframe|flex,text(tr(" Preset %: ")),rate->Render()|size(WIDTH,EQUAL,12)}),

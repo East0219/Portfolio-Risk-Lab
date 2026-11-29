@@ -27,6 +27,7 @@ void runHistoricalScreenTests() {
     const auto subset=*reference.analyzeDates("2024-01-03","2024-01-05");
     check(history.analysis()->startDate==subset.startDate && history.analysis()->returnRate==subset.returnRate);
     check(history.analysis()->risk.maxDrawdown==subset.risk.maxDrawdown);
+    check(RiskAnalyzer::contributions(portfolio,prices,subset).front().profitLoss==-30);
     check(history.plot(1,1).size()==2 && history.plot(1,1)[0].x==0);
     check(history.setDates("2024-01-02","2024-01-02"));
     check(history.analysis()->risk.maxDrawdown==0 && history.analysis()->returnRate==0);
@@ -71,6 +72,10 @@ void runHistoricalScreenTests() {
     check(rendered.find("MDD 50.00%")!=std::string::npos && rendered.find("2024-01-02")!=std::string::npos);
     check(rendered.find("Red: MDD path")!=std::string::npos && rendered.find("Esc/Back return")!=std::string::npos);
     component->OnEvent(Event::Tab);component->OnEvent(Event::Return);check(history.analysis()->begin==0);
+    component->OnEvent(Event::Tab);component->OnEvent(Event::Return);
+    auto contributions=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));
+    Render(contributions,component->Render());
+    check(contributions.ToString().find("A   -10.00")!=std::string::npos);
     component->OnEvent(Event::Tab);component->OnEvent(Event::Return);check(back);
     app.selectScreen(2);Dimensions size{80,20};auto root=makeAppComponent(app,[]{},[&]{return size;});root->TakeFocus();
     auto modal=Screen::Create(Dimension::Fixed(80),Dimension::Fixed(20));Render(modal,root->Render());

@@ -20,6 +20,11 @@ struct HistoricalAnalysis {
     std::string drawdownDescription;
 };
 
+struct HistoricalContribution {
+    std::string ticker;
+    double profitLoss;
+};
+
 // Fixed quantities, one currency, no fees, taxes, trades or dividends.
 // Owns a snapshot; changes to the supplied portfolio/prices do not affect it.
 class RiskAnalyzer {
@@ -38,6 +43,9 @@ public:
         RiskMethod method = RiskMethod::SegmentTree) const;
     // Explicit O(K) correctness check, never hidden in the default tree query.
     [[nodiscard]] bool matchesLinear(std::size_t begin, std::size_t end) const;
+    // Calculate contributions at the actual common observations of a completed query.
+    [[nodiscard]] static std::vector<HistoricalContribution> contributions(
+        const Portfolio&, const std::vector<PriceSeries>&, const HistoricalAnalysis&);
 private:
     PriceSeries values_{"PORTFOLIO"};
     SegmentTree tree_;

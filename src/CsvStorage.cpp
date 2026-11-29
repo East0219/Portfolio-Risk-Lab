@@ -56,12 +56,14 @@ double number(const std::string& text) {
     return value;
 }
 template<class Consume>
-void readRows(std::istream& input, const std::string& source,
-              const std::vector<std::string>& header, Consume consume, std::string optionalColumn = {}) {
+std::size_t readRows(std::istream& input, const std::string& source,
+              const std::vector<std::string>& header, Consume consume, bool portfolio = false) {
     std::string line;
     std::size_t lineNumber = 0;
     auto extended = header;
-    if (!optionalColumn.empty()) extended.push_back(optionalColumn);
+    if (portfolio) extended.push_back("asset_class");
+    auto synthetic = extended;
+    if (portfolio) synthetic.push_back("data_source");
     std::size_t columns = 0;
     bool sawHeader = false;
     while (std::getline(input, line)) {
@@ -73,7 +75,8 @@ void readRows(std::istream& input, const std::string& source,
             auto row = fields(line);
             if (!sawHeader) {
                 columns = row.size();
-                if (row != header && row != extended) throw std::invalid_argument("Unexpected CSV header or column order");
+                if (row != header && row != extended && row != synthetic)
+                    throw std::invalid_argument("Unexpected CSV header or column order");
                 sawHeader = true;
             } else {
                 if (row.size() != columns) throw std::invalid_argument("Wrong column count");
@@ -83,6 +86,7 @@ void readRows(std::istream& input, const std::string& source,
     }
     if (input.bad() || (input.fail() && !input.eof())) fail(source, lineNumber + 1, "Read failed");
     if (!sawHeader) fail(source, lineNumber + 1, "Missing CSV header");
+    return columns;
 }
 std::string quoted(const std::string& value) {
     if (value.find_first_of("\r\n") != std::string::npos || value.find('\0') != std::string::npos)
@@ -114,11 +118,13 @@ void save(const std::filesystem::path& path, Write write) {
 }
 } // namespace
 std::vector<std::string> CsvStorage::parseRow(const std::string& line) { return fields(line); }
-Portfolio CsvStorage::readPortfolio(std::istream& input, const std::string& source) {
+Portfolio CsvStorage::readPortfolio(std::istream& input, const std::string& source, bool* synthetic) {
     Portfolio result;
-    readRows(input, source, {"ticker", "quantity", "average_cost"}, [&](const auto& row) {
-        result.add({row[0], number(row[1]), number(row[2]), row.size() == 4 ? row[3] : ""});
-    }, "asset_class");
+    const auto columns=readRows(input, source, {"ticker", "quantity", "average_cost"}, [&](const auto& row) {
+        if(row.size()==5 && row[4]!="synthetic") throw std::invalid_argument("Invalid CSV data source");
+        result.add({row[0], number(row[1]), number(row[2]), row.size() >= 4 ? row[3] : ""});
+    }, true);
+    if(synthetic) *synthetic=columns==5;
     return result;
 }
 std::vector<PriceSeries> CsvStorage::readPrices(std::istream& input, const std::string& source) {
@@ -131,11 +137,12 @@ std::vector<PriceSeries> CsvStorage::readPrices(std::istream& input, const std::
     });
     return result;
 }
-void CsvStorage::writePortfolio(std::ostream& output, const Portfolio& portfolio) {
+void CsvStorage::writePortfolio(std::ostream& output, const Portfolio& portfolio, bool synthetic) {
     auto contents = buffer();
-    contents << "ticker,quantity,average_cost,asset_class\n";
+    contents << "ticker,quantity,average_cost,asset_class" << (synthetic ? ",data_source\n" : "\n");
     for (const auto& position : portfolio.positions())
-        contents << quoted(position.ticker) << ',' << position.quantity << ',' << position.averageCost << ',' << quoted(position.assetClass) << '\n';
+        contents << quoted(position.ticker) << ',' << position.quantity << ',' << position.averageCost
+                 << ',' << quoted(position.assetClass) << (synthetic ? ",synthetic\n" : "\n");
     emit(output, contents.str());
 }
 void CsvStorage::writePrices(std::ostream& output, const std::vector<PriceSeries>& series) {
@@ -150,18 +157,18 @@ void CsvStorage::writePrices(std::ostream& output, const std::vector<PriceSeries
     }
     emit(output, contents.str());
 }
-Portfolio CsvStorage::loadPortfolio(const std::filesystem::path& path) {
+Portfolio CsvStorage::loadPortfolio(const std::filesystem::path& path, bool* synthetic) {
     std::ifstream input(path, std::ios::binary);
     if (!input) throw CsvError(displayPath(path) + ": cannot open for reading");
-    return readPortfolio(input, displayPath(path));
+    return readPortfolio(input, displayPath(path), synthetic);
 }
 std::vector<PriceSeries> CsvStorage::loadPrices(const std::filesystem::path& path) {
     std::ifstream input(path, std::ios::binary);
     if (!input) throw CsvError(displayPath(path) + ": cannot open for reading");
     return readPrices(input, displayPath(path));
 }
-void CsvStorage::savePortfolio(const std::filesystem::path& path, const Portfolio& portfolio) {
-    save(path, [&](auto& output) { writePortfolio(output, portfolio); });
+void CsvStorage::savePortfolio(const std::filesystem::path& path, const Portfolio& portfolio, bool synthetic) {
+    save(path, [&](auto& output) { writePortfolio(output, portfolio, synthetic); });
 }
 void CsvStorage::savePrices(const std::filesystem::path& path, const std::vector<PriceSeries>& series) {
     save(path, [&](auto& output) { writePrices(output, series); });

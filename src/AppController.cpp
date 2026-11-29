@@ -159,7 +159,11 @@ bool AppController::replaceData(Portfolio portfolio,std::vector<PriceSeries> his
     } catch(const std::exception& error) { feedback_="Error: "+std::string(error.what());return false; }
 }
 bool AppController::loadData(const std::filesystem::path& holdings,const std::filesystem::path& prices) {
-    try { return replaceData(CsvStorage::loadPortfolio(holdings),CsvStorage::loadPrices(prices),false); }
+    try {
+        bool synthetic=false;
+        auto portfolio=CsvStorage::loadPortfolio(holdings,&synthetic);
+        return replaceData(std::move(portfolio),CsvStorage::loadPrices(prices),synthetic);
+    }
     catch(const std::exception& error) { feedback_="Error: "+std::string(error.what());return false; }
 }
 bool AppController::editPrice(std::string_view ticker, std::string date, std::optional<double> close) {
@@ -225,7 +229,7 @@ bool AppController::saveData(const std::filesystem::path& holdings,const std::fi
         CsvReplacement::validateDestination(holdingsDestination);
         CsvReplacement::validateDestination(pricesDestination);
         CsvReplacement holdingsFile(holdingsDestination),pricesFile(pricesDestination);
-        CsvStorage::savePortfolio(holdingsFile.staged(),state_.portfolio);
+        CsvStorage::savePortfolio(holdingsFile.staged(),state_.portfolio,state_.exampleData);
         CsvStorage::savePrices(pricesFile.staged(),state_.history);
         try {
             holdingsFile.install();
@@ -262,7 +266,7 @@ bool AppController::resetDemo() {
 AppView AppController::view() const {
     static const char* titles[]={"Dashboard","Portfolio","Historical Analysis","What-if Simulator","Scenario Comparison","Help / Exit"};
     AppView v{tr(titles[static_cast<int>(screen_)]),{},localizedStatus(feedback_)};
-    v.lines.push_back(state_.exampleData ? tr("SYNTHETIC EXAMPLE DATA - not real market prices") : tr("Personal portfolio data"));
+    v.lines.push_back(state_.exampleData ? tr("SYNTHETIC EXAMPLE DATA - not real market prices") : tr("Imported portfolio data"));
     if(screen_==AppScreen::Help) {
         v.lines.insert(v.lines.end(),{tr("1-6: switch screens when not typing | arrows: menu | Tab: focus"), tr("h / ?: help | Esc: Dashboard | q / Ctrl-C: exit"),
             tr("PageUp/PageDown: scroll content | Home/End: first/last content (outside CSV inputs)"),

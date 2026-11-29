@@ -100,12 +100,22 @@ ImportedData previewTable(const ImportTable& table,std::size_t header,const Colu
         };
         try {
             const auto ticker=get(F::Ticker);
+            auto validateCsvText=[&](F field,const std::string& value) {
+                if(value.find_first_of("\r\n")!=value.npos || value.find('\0')!=value.npos)
+                    throw std::invalid_argument(tr("Column ")+std::to_string(cols[static_cast<unsigned>(field)]+1)+
+                        ": "+tr("Cannot serialize multiline or NUL-containing field"));
+            };
+            validateCsvText(F::Ticker,ticker);
             auto price=r<overrides.size() && !overrides[r].empty() ? overrides[r] : get(F::Price);
             if(price.empty()) throw std::invalid_argument(tr("Enter missing close"));
             const std::string day=holdings ? snapshot : get(F::Date);
             PriceSeries checked(ticker,{{day,numeric(price)}});
             if(!seen.emplace(ticker,day).second) throw std::invalid_argument(tr("Duplicate ticker and date"));
-            if(holdings) next.portfolio.add({ticker,numeric(get(F::Quantity)),numeric(get(F::Cost)),get(F::Category)});
+            if(holdings) {
+                auto category=get(F::Category);
+                validateCsvText(F::Category,category);
+                next.portfolio.add({ticker,numeric(get(F::Quantity)),numeric(get(F::Cost)),std::move(category)});
+            }
             merged[ticker][day]=checked.at(0).close;
         } catch(const std::exception& e) {throw std::invalid_argument(table.name+" #"+std::to_string(r+1)+"  "+localizedStatus(e.what()));}
     }

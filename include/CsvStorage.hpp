@@ -15,13 +15,13 @@ public:
 class CsvStorage {
 public:
     static std::vector<std::string> parseRow(const std::string& line);
-    static Portfolio readPortfolio(std::istream&, const std::string& source = "<stream>");
+    static Portfolio readPortfolio(std::istream&, const std::string& source = "<stream>", bool* synthetic = nullptr);
     static std::vector<PriceSeries> readPrices(std::istream&, const std::string& source = "<stream>");
-    static void writePortfolio(std::ostream&, const Portfolio&);
+    static void writePortfolio(std::ostream&, const Portfolio&, bool synthetic = false);
     static void writePrices(std::ostream&, const std::vector<PriceSeries>&);
-    static Portfolio loadPortfolio(const std::filesystem::path&);
+    static Portfolio loadPortfolio(const std::filesystem::path&, bool* synthetic = nullptr);
     static std::vector<PriceSeries> loadPrices(const std::filesystem::path&);
-    static void savePortfolio(const std::filesystem::path&, const Portfolio&);
+    static void savePortfolio(const std::filesystem::path&, const Portfolio&, bool synthetic = false);
     static void savePrices(const std::filesystem::path&, const std::vector<PriceSeries>&);
 };
 } // namespace risktree

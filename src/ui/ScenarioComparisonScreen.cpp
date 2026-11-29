@@ -117,7 +117,7 @@ Component ScenarioComparisonScreen::component(std::function<Dimensions()> dimens
         }
         return vbox({text(tr("Scenario Comparison  |  30-day assumptions"))|bold,
             hbox({text(tr("Base ")),previous->Render(),text(" "+comparison.dates.front()+" "),next->Render(),
-                text(s->app.state().exampleData ? tr("   Synthetic example") : tr("   Personal data"))}),
+                text(s->app.state().exampleData ? tr("   Synthetic example") : tr("   Imported data"))}),
             vbox(std::move(table)),chart.render(),
             text(tr("Value in portfolio currency   ")+displayNumber(low)+" .. "+displayNumber(high)+tr("   |   End ")+comparison.dates.back()),
             hbox({text(tr("Contributions   ")),scenarios->Render()}),
