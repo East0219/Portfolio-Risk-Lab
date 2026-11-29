@@ -32,14 +32,22 @@ struct WhatIfScreen::Impl {
     std::shared_ptr<const ScenarioResult> custom;
     std::size_t revision=0;
     std::optional<ScenarioEngine> engine;
-    std::optional<ScenarioResult> result;
+    std::optional<ScenarioResult> baseResult,result;
     std::optional<ScenarioSummary> summary;
     std::vector<PricePoint> past;
     std::vector<WhatIfCurvePoint> curve;
     std::vector<std::weak_ptr<ftxui::ComponentBase>> controls;
     std::weak_ptr<ftxui::ComponentBase> input;
     std::vector<PriceTargets> targets;
-    std::vector<bool> drawn;
+    static bool hasTargets(const PriceTargets& entries) {
+        return std::any_of(entries.begin(),entries.end(),[](const auto& price){return price.has_value();});
+    }
+    ScenarioResult withTargets(const ScenarioResult& base, const std::vector<PriceTargets>& edits) const {
+        auto edited=base;
+        for(std::size_t i=0;i<edits.size();++i)
+            if(hasTargets(edits[i]))edited.replacePath(tickers[i],edits[i]);
+        return edited;
+    }
     // Prices are aligned by holding and common observation, independent of the ledger.
     std::vector<std::vector<double>> original,assumed;
     std::vector<double> quantities;
@@ -59,14 +67,13 @@ struct WhatIfScreen::Impl {
 };
 WhatIfScreen::WhatIfScreen(const AppController& app):impl_(std::make_shared<Impl>(app)) {refresh();}
 void WhatIfScreen::refresh() {
-    auto& s=*impl_;s.engine.reset();s.result.reset();s.summary.reset();s.curve.clear();s.tickers.clear();s.rates.clear();s.past.clear();
+    auto& s=*impl_;s.engine.reset();s.baseResult.reset();s.result.reset();s.summary.reset();s.curve.clear();s.tickers.clear();s.rates.clear();s.past.clear();
     s.custom.reset();s.revision=s.app.state().revision;
     s.dragOriginal.reset();endDrag();s.zoom=false;s.original.clear();s.assumed.clear();s.quantities.clear();s.pastRisk={};
     s.preset=1;s.pattern=0;s.ticker=0;s.detail=0;s.scroll=0;s.rateText="0";s.example=s.app.state().exampleData;
     try {
         if(!s.app.state().historical) {s.feedback="No holdings/common history; load portfolio first";return;}
         s.targets.assign(s.app.state().portfolio.size(),{});
-        s.drawn.assign(s.targets.size(),false);
         s.day=0; s.dragging=false; s.exact.clear();
         s.engine.emplace(s.app.state().portfolio,s.app.state().history);
         for(const auto& holding:s.app.state().portfolio.positions()) {
@@ -92,7 +99,7 @@ void WhatIfScreen::refresh() {
 }
 bool WhatIfScreen::setPreset(ScenarioPreset preset) {
     auto& s=*impl_;s.preset=static_cast<int>(preset);
-    s.targets.assign(s.tickers.size(),{});s.drawn.assign(s.tickers.size(),false);
+    s.targets.assign(s.tickers.size(),{});
     if(s.preset>=0 && s.preset<3) {
         const std::string value=s.preset==0 ? "10" : s.preset==1 ? "0" : "-20";
         for(auto& rate:s.rates) rate=value;
@@ -100,7 +107,7 @@ bool WhatIfScreen::setPreset(ScenarioPreset preset) {
     }
     return apply();
 }
-bool WhatIfScreen::setPattern(ScenarioPattern pattern) {impl_->targets.assign(impl_->tickers.size(),{});impl_->drawn.assign(impl_->tickers.size(),false);impl_->pattern=static_cast<int>(pattern);return apply();}
+bool WhatIfScreen::setPattern(ScenarioPattern pattern) {impl_->targets.assign(impl_->tickers.size(),{});impl_->pattern=static_cast<int>(pattern);return apply();}
 void WhatIfScreen::selectTicker(std::size_t index) {
     auto& s=*impl_;if(index>=s.tickers.size()) throw std::out_of_range("Unknown ticker selection");
     s.ticker=static_cast<int>(index);s.rateText=s.rates[index];s.scroll=0;
@@ -108,23 +115,20 @@ void WhatIfScreen::selectTicker(std::size_t index) {
 bool WhatIfScreen::setChange(std::string_view ticker,std::string value) {
     auto& s=*impl_;
     for(std::size_t i=0;i<s.tickers.size();++i) if(s.tickers[i]==ticker) {
-        s.drawn[i]=false;s.targets[i]={};s.rates[i]=std::move(value);s.preset=3;if(i==static_cast<std::size_t>(s.ticker)) s.rateText=s.rates[i];return apply();
+        s.targets[i]={};s.rates[i]=std::move(value);s.preset=3;if(i==static_cast<std::size_t>(s.ticker)) s.rateText=s.rates[i];return apply();
     }
     s.result.reset();s.summary.reset();s.curve.clear();s.feedback="Error: Unknown change ticker";return false;
 }
 bool WhatIfScreen::apply() {
-    auto& s=*impl_;s.result.reset();s.summary.reset();s.curve.clear();s.scroll=0;
+    auto& s=*impl_;s.baseResult.reset();s.result.reset();s.summary.reset();s.curve.clear();s.scroll=0;
     try {
         if(!s.engine) {s.feedback="No holdings/common history; load portfolio first";return false;}
         if(s.preset<0 || s.preset>3 || s.pattern<0 || s.pattern>2) throw std::invalid_argument("Invalid scenario selection");
         std::vector<ScenarioChange> changes;
         if(s.preset==3) for(std::size_t i=0;i<s.tickers.size();++i) changes.push_back({s.tickers[i],percent(s.rates[i])});
-        auto generated=s.engine->generate(static_cast<ScenarioPreset>(s.preset),static_cast<ScenarioPattern>(s.pattern),changes);
-        for(std::size_t i=0;i<s.targets.size();++i) {
-            const auto& targets=s.targets[i];
-            if(s.drawn[i])
-                generated.replacePath(s.tickers[i],targets);
-        }
+        auto base=s.engine->generate(static_cast<ScenarioPreset>(s.preset),static_cast<ScenarioPattern>(s.pattern),changes);
+        auto generated=s.withTargets(base,s.targets);
+        s.baseResult=std::move(base);
         auto summary=generated.summary();
         for(const auto& point:s.past) s.curve.push_back({point.date,point.close,false});
         for(std::size_t day=1;day<generated.values().size();++day) {
@@ -139,14 +143,17 @@ bool WhatIfScreen::setTarget(int day,std::optional<double> price) {
     auto& s=*impl_;
     if(!s.result || day<1 || day>30) return false;
     try {
-        auto targets=s.targets[s.ticker];
-        if(!price && !targets[day]) return true;
-        targets[day]=price;
-        s.result->replacePath(s.tickers[s.ticker],targets);
-        s.targets[s.ticker]=targets;
-        s.drawn[s.ticker]=true;
-        s.summary=s.result->summary();
-        s.preset=3;s.custom=std::make_shared<const ScenarioResult>(*s.result);
+        if(!price && !s.targets[s.ticker][day])return true;
+        auto targets=s.targets;
+        targets[s.ticker][day]=price;
+        auto result=s.withTargets(*s.baseResult,targets);
+        auto summary=result.summary();
+        auto custom=std::make_shared<const ScenarioResult>(result);
+        s.targets=std::move(targets);
+        s.result=std::move(result);
+        s.summary=std::move(summary);
+        s.preset=3;
+        s.custom=std::move(custom);
         for(std::size_t d=1;d<=30;++d)
             s.curve[s.past.size()+d-1].value=s.result->values().at(d).close;
         s.feedback="Target applied";

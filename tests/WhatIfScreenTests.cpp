@@ -81,6 +81,29 @@ void runWhatIfScreenTests() {
         check(screen.feedback().find("Error:")!=std::string::npos);
         check(screen.setChange("A","0"));
     }
+    for(const auto preset:{ScenarioPreset::Optimistic,ScenarioPreset::Pessimistic,ScenarioPreset::Custom}) {
+        check(screen.setPreset(preset));
+        check(screen.setPattern(ScenarioPattern::CrashRecovery));
+        const auto original=*screen.result();
+        check(screen.setTarget(10,8));
+        check(screen.setTarget(15,9));
+        screen.selectTicker(1);
+        check(screen.setTarget(20,21));
+        screen.selectTicker(0);
+        check(screen.setTarget(10,{}));
+        checkNear(screen.result()->prices()[0].at(15).close,9);
+        check(screen.setTarget(15,{}));
+        for(std::size_t d=0;d<31;++d)checkNear(screen.result()->prices()[0].at(d).close,original.prices()[0].at(d).close);
+        checkNear(screen.result()->prices()[1].at(20).close,21);
+        screen.selectTicker(1);
+        check(screen.setTarget(20,{}));
+        for(std::size_t d=0;d<31;++d)checkNear(screen.result()->prices()[1].at(d).close,original.prices()[1].at(d).close);
+        checkNear(screen.summary()->after.totalValue,original.summary().after.totalValue);
+        checkNear(screen.summary()->risk.maxDrawdown,original.summary().risk.maxDrawdown);
+        checkNear(screen.latestCustom()->summary().after.totalValue,original.summary().after.totalValue);
+        screen.selectTicker(0);
+    }
+    check(screen.setPattern(ScenarioPattern::Trend));
     check(!screen.setChange("UNKNOWN","10"));check(screen.setPreset(ScenarioPreset::Neutral));
     bool back=false;auto component=screen.component([&]{back=true;},[]{return Dimensions{80,20};});component->TakeFocus();
     component->OnEvent(Event::Tab);component->OnEvent(Event::Tab);component->OnEvent(Event::Tab);check(screen.typing());
