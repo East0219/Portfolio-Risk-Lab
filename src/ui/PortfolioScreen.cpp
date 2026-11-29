@@ -2,6 +2,7 @@
 #include "ui/ImportScreen.hpp"
 #include "ui/Charts.hpp"
 #include "ui/PortfolioScreen.hpp"
+#include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <cmath>
@@ -38,6 +39,11 @@ struct PortfolioScreen::Impl {
     bool cancelSelected=false,choosingPrices=false;
     int page=0,observation=0;
     std::vector<std::string> dates;
+    bool hasExistingHistory() const {
+        return std::any_of(app.state().history.begin(),app.state().history.end(),[&](const auto& series){
+            return series.ticker()==form.ticker && !series.empty();
+        });
+    }
     void selectDay() {
         if (observation<0 || static_cast<std::size_t>(observation)>=dates.size()) return;
         for(const auto& series:app.state().history) if(series.ticker()==form.ticker) {
@@ -170,7 +176,7 @@ ftxui::Component PortfolioScreen::component(std::function<void()> back) {
     auto leave=Button(&tr("Back"),std::move(back));
     auto buttons=Container::Horizontal({add,change,remove,leave});
     auto confirmAdd=Button(&tr("Confirm addition"),[self,s]() mutable{
-        if(s->form.close.empty()){s->feedback="Error: Enter an initial close";return;}
+        if(s->form.close.empty() && !s->hasExistingHistory()){s->feedback="Error: Enter an initial close";return;}
         self.stage(PortfolioAction::Add);
     },actionStyle(true));
     auto cancelAdd=Button(&tr("Cancel addition"),[s,list]{
@@ -194,7 +200,8 @@ ftxui::Component PortfolioScreen::component(std::function<void()> back) {
             separator(),hbox({field(tr("Ticker"),ticker),text("  "),field(tr("Quantity"),quantity)}),
             hbox({field(tr("Average cost"),cost),text("  "),field(tr("Asset class"),category)}),
             hbox({field(tr("Date"),date),text("  "),field(tr("Close"),close)}),
-            (s->adding ? draftButtons : buttons)->Render(),paragraph(localizedStatus(s->feedback))|color(theme::warning),
+            (s->adding ? draftButtons : buttons)->Render(),paragraph(localizedStatus(s->feedback.empty() && s->adding && s->hasExistingHistory()
+                ? "Use existing price history" : s->feedback))|color(theme::warning),
             separator(),s->adding ? text("") : tools->Render()})|border|bgcolor(theme::card);
     });
     MenuOption datesOption;datesOption.on_change=[s]{s->selectDay();};
@@ -232,7 +239,8 @@ ftxui::Component PortfolioScreen::component(std::function<void()> back) {
             paragraph(tr("Save or reopen your holdings and price history together. Type new filenames to save another copy.")),
             text(tr("Holdings CSV")),hbox({holdings->Render()|bgcolor(theme::paper)|flex,findHoldings->Render()}),
             text(tr("Prices CSV")),hbox({prices->Render()|bgcolor(theme::paper)|flex,findPrices->Render()}),
-            fileActions->Render(),paragraph(localizedStatus(s->feedback))|color(theme::warning),
+            fileActions->Render(),paragraph(localizedStatus(s->feedback.empty() && s->adding && s->hasExistingHistory()
+                ? "Use existing price history" : s->feedback))|color(theme::warning),
             separator(),importExternal->Render(),separator(),resetActions->Render()})|border|bgcolor(theme::card);
     });
     auto pages=Container::Tab({renderer,history,importer,filePage,picker.view},&s->page);

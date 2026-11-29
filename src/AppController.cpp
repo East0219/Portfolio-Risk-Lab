@@ -3,6 +3,8 @@
 #include "CsvStorage.hpp"
 #include "ui/AppTerminal.hpp"
 #include <algorithm>
+#include <cerrno>
+#include <chrono>
 #include <iomanip>
 #include <cstdio>
 #include <iostream>
@@ -13,6 +15,7 @@
 #include <io.h>
 #include <windows.h>
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 namespace risktree {
@@ -39,6 +42,78 @@ private:
     UINT previous_ = 0;
 };
 #endif
+// Keep staging and backups beside each destination so renames stay on its volume.
+class CsvReplacement {
+public:
+    explicit CsvReplacement(std::filesystem::path destination)
+        : destination_(std::move(destination)) {
+        const auto stamp=std::chrono::steady_clock::now().time_since_epoch().count();
+        for(unsigned attempt=0;attempt<100;++attempt) {
+            auto scratch=destination_.parent_path()/(".risktree-save-"+std::to_string(stamp)+"-"+std::to_string(attempt));
+            if(createStagingDirectory(scratch)) {
+                scratch_=std::move(scratch);
+                return;
+            }
+        }
+        throw std::runtime_error("Could not reserve a CSV staging directory");
+    }
+    CsvReplacement(const CsvReplacement&)=delete;
+    CsvReplacement& operator=(const CsvReplacement&)=delete;
+    ~CsvReplacement() {
+        if(backedUp_)return;
+        std::error_code error;
+        std::filesystem::remove(staged(),error);
+        std::filesystem::remove(scratch_,error);
+    }
+    std::filesystem::path staged() const {return scratch_/"new.csv";}
+    void install() {
+        validateDestination(destination_);
+        if(std::filesystem::exists(destination_)) {
+#ifndef _WIN32
+            const auto permissions=std::filesystem::status(destination_).permissions();
+            std::filesystem::permissions(staged(),permissions,std::filesystem::perm_options::replace);
+#endif
+            std::filesystem::rename(destination_,backup());
+            backedUp_=true;
+        }
+        std::filesystem::rename(staged(),destination_);
+        installed_=true;
+    }
+    std::error_code rollback() {
+        std::error_code error;
+        if(installed_)std::filesystem::remove(destination_,error);
+        if(!error && backedUp_) {
+            std::filesystem::rename(backup(),destination_,error);
+            if(!error)backedUp_=false;
+        }
+        return error;
+    }
+    void finish() {
+        std::error_code error;
+        if(backedUp_ && std::filesystem::remove(backup(),error))backedUp_=false;
+    }
+    std::filesystem::path backup() const {return scratch_/"previous.csv";}
+    static void validateDestination(const std::filesystem::path& path) {
+        const auto status=std::filesystem::symlink_status(path);
+        if(std::filesystem::exists(status) && !std::filesystem::is_regular_file(status))
+            throw std::invalid_argument(tr("CSV destination must be a regular file"));
+    }
+private:
+    static bool createStagingDirectory(const std::filesystem::path& path) {
+#ifdef _WIN32
+        return std::filesystem::create_directory(path);
+#else
+        // Staged data and backups carry the same privacy needs as the originals.
+        if(::mkdir(path.c_str(),S_IRWXU)==0)return true;
+        const int error=errno;
+        if(error==EEXIST)return false;
+        throw std::filesystem::filesystem_error("Could not create CSV staging directory",path,
+                                                std::error_code(error,std::generic_category()));
+#endif
+    }
+    std::filesystem::path destination_,scratch_;
+    bool backedUp_=false,installed_=false;
+};
 void revisePrice(std::vector<PriceSeries>& history,std::string_view ticker,const std::string& date,std::optional<double> close) {
     auto series = std::find_if(history.begin(), history.end(), [&](const auto& item){ return item.ticker() == ticker; });
     if (series == history.end()) throw std::invalid_argument(tr("Select a holding"));
@@ -101,9 +176,12 @@ bool AppController::addPosition(Position position, std::optional<PricePoint> fir
         auto next=state_.portfolio;
         auto history=state_.history;
         if(first) {
-            for (const auto& series : history)
-                if (series.ticker() == position.ticker) throw std::invalid_argument(tr("History exists; leave initial price empty"));
-            history.emplace_back(position.ticker, std::vector<PricePoint>{*first});
+            const auto existing=std::find_if(history.begin(),history.end(),[&](const auto& series){
+                return series.ticker()==position.ticker;
+            });
+            if(existing==history.end())history.emplace_back(position.ticker,std::vector<PricePoint>{*first});
+            else if(existing->empty())existing->append(*first);
+            else throw std::invalid_argument(tr("History exists; leave initial price empty"));
         }
         next.add(std::move(position));
         if(!replaceData(std::move(next),std::move(history),state_.exampleData)) return false;
@@ -141,9 +219,38 @@ bool AppController::saveData(const std::filesystem::path& holdings,const std::fi
         if(holdingsDestination==pricesDestination ||
            (std::filesystem::exists(holdings) && std::filesystem::exists(prices) && std::filesystem::equivalent(holdings,prices)))
             throw std::invalid_argument("Holdings and prices must use different files");
-        CsvStorage::savePortfolio(holdings,state_.portfolio);CsvStorage::savePrices(prices,state_.history);
+        if((std::filesystem::is_symlink(holdings) && !std::filesystem::exists(holdings)) ||
+           (std::filesystem::is_symlink(prices) && !std::filesystem::exists(prices)))
+            throw std::invalid_argument(tr("CSV destination must be a regular file"));
+        CsvReplacement::validateDestination(holdingsDestination);
+        CsvReplacement::validateDestination(pricesDestination);
+        CsvReplacement holdingsFile(holdingsDestination),pricesFile(pricesDestination);
+        CsvStorage::savePortfolio(holdingsFile.staged(),state_.portfolio);
+        CsvStorage::savePrices(pricesFile.staged(),state_.history);
+        try {
+            holdingsFile.install();
+            if(std::filesystem::exists(pricesDestination) &&
+               std::filesystem::equivalent(holdingsDestination,pricesDestination))
+                throw std::invalid_argument("Holdings and prices must use different files");
+            pricesFile.install();
+        } catch(const std::exception& error) {
+            const auto pricesError=pricesFile.rollback();
+            const auto holdingsError=holdingsFile.rollback();
+            if(pricesError || holdingsError) {
+                std::string detail=tr("CSV rollback failed. Check these paths: ");
+                for(const auto& path:{holdingsFile.backup(),pricesFile.backup()}) {
+                    const auto utf8=path.u8string();
+                    detail.append(utf8.begin(),utf8.end());
+                    detail.push_back(' ');
+                }
+                throw std::runtime_error(detail+error.what());
+            }
+            throw;
+        }
+        holdingsFile.finish();
+        pricesFile.finish();
         feedback_="Saved both CSV files";return true;
-    } catch(const std::exception& e) { feedback_="Error saving CSV (files may be partially written): "+std::string(e.what());return false; }
+    } catch(const std::exception& e) { feedback_="Error: "+std::string(e.what());return false; }
 }
 bool AppController::resetDemo() {
     Portfolio p{{{"DEMO_A",10,90,"Equity"},{"DEMO_B",5,180,"Bond fund"},{"DEMO_C",20,45,"Equity"}}};

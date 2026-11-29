@@ -4,6 +4,10 @@
 #include <iostream>
 #include <stdexcept>
 #include <source_location>
+#include <iterator>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 namespace {
 int checks=0;
 void check(bool ok,std::source_location where=std::source_location::current()) {++checks;if(!ok) throw std::runtime_error("PortfolioScreen check "+std::to_string(checks)+" at line "+std::to_string(where.line()));}
@@ -51,6 +55,36 @@ void runPortfolioScreenTests() {
     check(restored.state().portfolio.at(1).quantity==3 && restored.state().portfolio.at(1).averageCost==18);
     check(restored.state().historical->endValue==78 && !restored.state().exampleData);
     check(!app.saveData(holdings,holdings));
+    auto contentsOf=[](const std::filesystem::path& path){
+        std::ifstream file(path,std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(file),{});
+    };
+    const auto beforeHoldings=contentsOf(holdings),beforePrices=contentsOf(history);
+#ifndef _WIN32
+    namespace fs=std::filesystem;
+    const auto holdingsPermissions=fs::perms::owner_read|fs::perms::owner_write;
+    const auto historyPermissions=holdingsPermissions|fs::perms::group_read;
+    fs::permissions(holdings,holdingsPermissions,fs::perm_options::replace);
+    fs::permissions(history,historyPermissions,fs::perm_options::replace);
+    check(app.saveData(holdings,history));
+    check(fs::status(holdings).permissions()==holdingsPermissions);
+    check(fs::status(history).permissions()==historyPermissions);
+#endif
+    check(!app.saveData(holdings,dir));
+    check(contentsOf(holdings)==beforeHoldings);
+    AppController unsaved;
+    check(unsaved.replaceData({}, {PriceSeries{"EMPTY"}}));
+    check(!unsaved.saveData(holdings,history));
+    check(contentsOf(holdings)==beforeHoldings && contentsOf(history)==beforePrices);
+#ifdef _WIN32
+    const auto locked=CreateFileW(history.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    check(locked!=INVALID_HANDLE_VALUE);
+    AppController changed;
+    const bool savedWhileLocked=changed.saveData(holdings,history);
+    CloseHandle(locked);
+    check(!savedWhileLocked);
+    check(contentsOf(holdings)==beforeHoldings && contentsOf(history)==beforePrices);
+#endif
     const auto real=dir/"real",alias=dir/"alias";
     std::filesystem::create_directory(real);
     std::error_code aliasError;
@@ -158,6 +192,15 @@ void runPortfolioScreenTests() {
         ui->OnEvent(Event::Character('7'));
         clickLabel("Confirm addition");clickLabel("Confirm change");
         check(imported.state().portfolio.find("NEW_ASSET").has_value());
+        check(imported.removePosition("NEW_ASSET"));
+        clickLabel("Add");
+        for(char c:std::string("NEW_ASSET"))ui->OnEvent(Event::Character(c));
+        check(contents().find("Use existing price history")!=std::string::npos);
+        ui->OnEvent(Event::Tab);ui->OnEvent(Event::Tab);
+        ui->OnEvent(Event::Character('5'));
+        clickLabel("Confirm addition");clickLabel("Confirm change");
+        check(imported.state().portfolio.find("NEW_ASSET").has_value());
+        check(imported.state().history.back().size()==1 && imported.state().history.back().at(0).close==7);
         check(imported.removePosition("NEW_ASSET"));
         check(ui->OnEvent(Event::Escape));
         clickLabel("CSV / Excel");clickLabel("data/...");
